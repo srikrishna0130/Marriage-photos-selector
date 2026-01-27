@@ -1,13 +1,87 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
+import { useKeyboardNav } from '../hooks/useKeyboardNav';
 
 const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos }) => {
   const [imageError, setImageError] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const containerRef = useRef(null);
 
   useEffect(() => {
     setImageError(false);
   }, [photo]);
+
+  // Handle fullscreen changes
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  // Category mapping for number keys
+  const categoryMap = {
+    1: 'KEEP',
+    2: 'MAYBE',
+    3: 'SKIP',
+    4: 'FLAG',
+  };
+
+  const handleCategoryByNumber = (num) => {
+    const category = categoryMap[num];
+    if (category && photo) {
+      onCategoryChange(photo.id, category);
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    if (!containerRef.current) return;
+
+    try {
+      if (!document.fullscreenElement) {
+        await containerRef.current.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (err) {
+      console.error('Error toggling fullscreen:', err);
+    }
+  };
+
+  const exitFullscreen = async () => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch (err) {
+        console.error('Error exiting fullscreen:', err);
+      }
+    } else if (showHelp) {
+      setShowHelp(false);
+    }
+  };
+
+  const handleNavigate = (direction) => {
+    if (direction === 'prev' && photoIndex > 0) {
+      onNavigate('prev');
+    } else if (direction === 'next' && photoIndex < totalPhotos - 1) {
+      onNavigate('next');
+    }
+  };
+
+  // Keyboard navigation
+  useKeyboardNav({
+    onLeft: () => handleNavigate('prev'),
+    onRight: () => handleNavigate('next'),
+    onNumber: handleCategoryByNumber,
+    onSpace: toggleFullscreen,
+    onEscape: exitFullscreen,
+    onQuestionMark: () => setShowHelp(!showHelp),
+    enabled: true,
+  });
 
   if (!photo) {
     return (
@@ -37,7 +111,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const imageUrl = photoAPI.getFullImageUrl(photo.id);
 
   return (
-    <div className="photo-viewer">
+    <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''}`} ref={containerRef}>
       <div className="photo-viewer-header">
         <div className="photo-info">
           <h2 className="photo-filename">{photo.filename}</h2>
@@ -56,13 +130,29 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           </div>
         </div>
 
-        <button
-          className="btn-secondary close-btn"
-          onClick={() => window.history.back()}
-          title="Back to sessions"
-        >
-          ← Back
-        </button>
+        <div className="header-actions">
+          <button
+            className="btn-icon"
+            onClick={toggleFullscreen}
+            title="Toggle fullscreen (Space)"
+          >
+            {isFullscreen ? '⊖' : '⊕'}
+          </button>
+          <button
+            className="btn-icon"
+            onClick={() => setShowHelp(!showHelp)}
+            title="Show keyboard shortcuts (?)"
+          >
+            ?
+          </button>
+          <button
+            className="btn-secondary close-btn"
+            onClick={() => window.history.back()}
+            title="Back to sessions"
+          >
+            ← Back
+          </button>
+        </div>
       </div>
 
       <div className="photo-display-container">
@@ -107,11 +197,77 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           onChange={handleCategoryChange}
         />
 
-        <div className="keyboard-hints">
-          <span>← → Navigate</span>
-          <span>1-4 Categorize</span>
-        </div>
+        {!isFullscreen && (
+          <div className="keyboard-hints">
+            <span>← → Navigate</span>
+            <span>1-4 Categorize</span>
+            <span>Space Fullscreen</span>
+            <span>? Help</span>
+          </div>
+        )}
       </div>
+
+      {showHelp && (
+        <div className="keyboard-help-overlay" onClick={() => setShowHelp(false)}>
+          <div className="keyboard-help-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="help-header">
+              <h3>Keyboard Shortcuts</h3>
+              <button
+                className="btn-close"
+                onClick={() => setShowHelp(false)}
+                title="Close (Esc)"
+              >
+                ×
+              </button>
+            </div>
+            <div className="help-content">
+              <div className="help-section">
+                <h4>Navigation</h4>
+                <div className="help-item">
+                  <kbd>←</kbd> <kbd>→</kbd>
+                  <span>Previous / Next photo</span>
+                </div>
+              </div>
+              
+              <div className="help-section">
+                <h4>Categorization</h4>
+                <div className="help-item">
+                  <kbd>1</kbd>
+                  <span>Keep (Must have)</span>
+                </div>
+                <div className="help-item">
+                  <kbd>2</kbd>
+                  <span>Maybe (Good)</span>
+                </div>
+                <div className="help-item">
+                  <kbd>3</kbd>
+                  <span>Skip</span>
+                </div>
+                <div className="help-item">
+                  <kbd>4</kbd>
+                  <span>Flag</span>
+                </div>
+              </div>
+              
+              <div className="help-section">
+                <h4>View Controls</h4>
+                <div className="help-item">
+                  <kbd>Space</kbd>
+                  <span>Toggle fullscreen</span>
+                </div>
+                <div className="help-item">
+                  <kbd>Esc</kbd>
+                  <span>Exit fullscreen / Close dialogs</span>
+                </div>
+                <div className="help-item">
+                  <kbd>?</kbd>
+                  <span>Show / Hide this help</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {photo.analysis && (
         <div className="quality-indicators">
