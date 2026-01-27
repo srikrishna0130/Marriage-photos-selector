@@ -3,11 +3,59 @@ Wedding Photo Selector - Flask Backend
 Main application entry point with API routes.
 """
 
-from flask import Flask, jsonify
+import os
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 
+from models.database import init_db, get_db
+from models.session import (
+    create_session, get_session, update_session, delete_session,
+    list_sessions, get_session_stats, SessionStatus
+)
+from models.photo import get_photo, get_photos_by_session
+from services.photo_scanner import scan_directory, ScanStatistics
+from services.thumbnail_generator import ThumbnailGenerator
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# Initialize Flask app
 app = Flask(__name__)
 CORS(app)
+
+# Initialize database
+init_db()
+logger.info("Database initialized")
+
+# Initialize services
+thumbnail_generator = ThumbnailGenerator()
+
+
+def success_response(data, status_code=200):
+    """Create a standardized success response."""
+    return jsonify({
+        'success': True,
+        'data': data
+    }), status_code
+
+
+def error_response(code, message, status_code=400):
+    """Create a standardized error response."""
+    return jsonify({
+        'success': False,
+        'error': {
+            'code': code,
+            'message': message
+        }
+    }), status_code
 
 
 @app.route('/api/health', methods=['GET'])
@@ -20,31 +68,501 @@ def health():
     }), 200
 
 
+# ============================================================================
+# Session Endpoints
+# ============================================================================
+
+@app.route('/api/sessions', methods=['GET'])
+def get_sessions():
+    """List all sessions with optional filtering."""
+    try:
+        # Get query parameters
+        status_filter = request.args.get('status')
+        limit = request.args.get('limit', default=50, type=int)
+        offset = request.args.get('offset', default=0, type=int)
+        
+        # Parse status filter
+        status = None
+        if status_filter and status_filter != 'all':
+            try:
+                status = SessionStatus(status_filter)
+            except ValueError:
+                return error_response(
+                    'VALIDATION_ERROR',
+                    f'Invalid status: {status_filter}',
+                    400
+                )
+        
+        # Get sessions
+        sessions = list_sessions(status=status, limit=limit, offset=offset)
+        
+        # Get total count
+        conn = get_db()
+        cursor = conn.cursor()
+        if status:
+            cursor.execute("SELECT COUNT(*) FROM sessions WHERE status = ?", (status.value,))
+        else:
+            cursor.execute("SELECT COUNT(*) FROM sessions")
+        total = cursor.fetchone()[0]
+        
+        return success_response({
+            'sessions': [s.to_dict() for s in sessions],
+            'total': total
+        })
+    
+    except Exception as e:
+        logger.error(f"Error listing sessions: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions', methods=['POST'])
+def create_new_session():
+    """Create a new session."""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        if not data or 'name' not in data or 'photo_dir' not in data:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Missing required fields: name, photo_dir',
+                400
+            )
+        
+        name = data['name']
+        photo_dir = data['photo_dir']
+        settings = data.get('settings', {})
+        
+        # Validate photo directory exists
+        if not os.path.exists(photo_dir):
+            return error_response(
+                'VALIDATION_ERROR',
+                f'Photo directory does not exist: {photo_dir}',
+                400
+            )
+        
+        if not os.path.isdir(photo_dir):
+            return error_response(
+                'VALIDATION_ERROR',
+                f'Path is not a directory: {photo_dir}',
+                400
+            )
+        
+        # Create session
+        session = create_session(name, photo_dir, settings)
+        
+        return success_response({
+            'id': session.id,
+            'name': session.name,
+            'status': session.status.value,
+            'message': f'Session created. Call /api/sessions/{session.id}/scan to start scanning.'
+        }, 201)
+    
+    except Exception as e:
+        logger.error(f"Error creating session: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>', methods=['GET'])
+def get_session_details(session_id):
+    """Get details for a specific session."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get session statistics
+        stats = get_session_stats(session_id)
+        
+        # Get clusters for this session
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, name, auto_name, photo_count, sampled_count
+            FROM clusters
+            WHERE session_id = ?
+            ORDER BY start_time ASC
+        """, (session_id,))
+        
+        clusters = []
+        for row in cursor.fetchall():
+            clusters.append({
+                'id': row['id'],
+                'display_name': row['name'] or row['auto_name'] or f"Cluster {row['id'][:8]}",
+                'photo_count': row['photo_count'],
+                'sampled_count': row['sampled_count']
+            })
+        
+        # Build response
+        response_data = session.to_dict()
+        response_data['clusters'] = clusters
+        response_data['progress'] = {
+            'total_photos': stats['total_photos'],
+            'sampled_count': stats['sampled_count'],
+            'reviewed_count': stats['reviewed_count'],
+            'by_category': stats['by_category']
+        }
+        
+        return success_response(response_data)
+    
+    except Exception as e:
+        logger.error(f"Error getting session: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>', methods=['DELETE'])
+def delete_session_endpoint(session_id):
+    """Delete a session."""
+    try:
+        success = delete_session(session_id)
+        
+        if not success:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        return success_response({
+            'message': 'Session deleted successfully'
+        })
+    
+    except Exception as e:
+        logger.error(f"Error deleting session: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/scan', methods=['POST'])
+def scan_session(session_id):
+    """Trigger photo scanning for a session."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Check if session is already being analyzed
+        if session.status == SessionStatus.ANALYZING:
+            return error_response(
+                'SESSION_BUSY',
+                'Session is already being analyzed',
+                409
+            )
+        
+        # Update session status
+        update_session(session_id, status=SessionStatus.ANALYZING)
+        
+        # Start scanning
+        logger.info(f"Starting photo scan for session {session_id}")
+        stats = scan_directory(session_id, session.photo_dir)
+        
+        # Update session with results
+        update_session(
+            session_id,
+            status=SessionStatus.READY,
+            total_photos=stats.total_processed
+        )
+        
+        logger.info(f"Scan complete for session {session_id}: {stats.total_processed} photos found")
+        
+        return success_response({
+            'status': 'ready',
+            'message': 'Scan completed successfully',
+            'total_photos': stats.total_processed,
+            'scan_statistics': stats.to_dict()
+        })
+    
+    except Exception as e:
+        logger.error(f"Error scanning session: {e}", exc_info=True)
+        # Update session status to ready (with error)
+        try:
+            update_session(session_id, status=SessionStatus.READY)
+        except:
+            pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+# ============================================================================
+# Photo Endpoints
+# ============================================================================
+
+@app.route('/api/sessions/<session_id>/photos', methods=['GET'])
+def get_session_photos(session_id):
+    """List photos in a session with optional filtering."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get query parameters
+        cluster_id = request.args.get('cluster_id')
+        sampled_only = request.args.get('sampled_only', 'false').lower() == 'true'
+        category = request.args.get('category')
+        is_blurry = request.args.get('is_blurry')
+        has_faces = request.args.get('has_faces')
+        page = request.args.get('page', default=1, type=int)
+        per_page = request.args.get('per_page', default=50, type=int)
+        
+        # Calculate offset
+        offset = (page - 1) * per_page
+        
+        # Build query
+        conn = get_db()
+        cursor = conn.cursor()
+        
+        query = """
+            SELECT p.*, 
+                   pa.blur_score, pa.is_blurry, pa.face_count, 
+                   pa.quality_score, pa.similar_group_id,
+                   ps.category, ps.is_sampled, ps.reviewed_at
+            FROM photos p
+            LEFT JOIN photo_analysis pa ON p.id = pa.photo_id
+            LEFT JOIN photo_selections ps ON p.id = ps.photo_id
+            WHERE p.session_id = ?
+        """
+        params = [session_id]
+        
+        if cluster_id and cluster_id != 'all':
+            query += " AND p.cluster_id = ?"
+            params.append(cluster_id)
+        
+        if sampled_only:
+            query += " AND ps.is_sampled = TRUE"
+        
+        if category and category != 'all':
+            query += " AND ps.category = ?"
+            params.append(category)
+        
+        if is_blurry is not None and is_blurry != 'all':
+            is_blurry_bool = is_blurry.lower() == 'true'
+            query += " AND pa.is_blurry = ?"
+            params.append(is_blurry_bool)
+        
+        if has_faces is not None and has_faces != 'all':
+            has_faces_bool = has_faces.lower() == 'true'
+            if has_faces_bool:
+                query += " AND pa.face_count > 0"
+            else:
+                query += " AND (pa.face_count = 0 OR pa.face_count IS NULL)"
+        
+        # Get total count
+        count_query = f"SELECT COUNT(*) FROM ({query}) AS filtered"
+        cursor.execute(count_query, params)
+        total = cursor.fetchone()[0]
+        
+        # Add ordering and pagination
+        query += " ORDER BY p.timestamp ASC, p.filename ASC LIMIT ? OFFSET ?"
+        params.extend([per_page, offset])
+        
+        cursor.execute(query, params)
+        rows = cursor.fetchall()
+        
+        # Build photo list
+        photos = []
+        for row in rows:
+            photo = {
+                'id': row['id'],
+                'filename': row['filename'],
+                'folder': row['folder'],
+                'timestamp': row['timestamp'],
+                'cluster_id': row['cluster_id'],
+                'thumbnail_url': f"/api/photos/{row['id']}/thumbnail",
+                'analysis': {
+                    'blur_score': row['blur_score'],
+                    'is_blurry': bool(row['is_blurry']) if row['is_blurry'] is not None else False,
+                    'face_count': row['face_count'] or 0,
+                    'quality_score': row['quality_score'],
+                    'similar_group_id': row['similar_group_id']
+                } if row['blur_score'] is not None else None,
+                'selection': {
+                    'category': row['category'],
+                    'is_sampled': bool(row['is_sampled']) if row['is_sampled'] is not None else False,
+                    'is_reviewed': row['category'] is not None,
+                    'reviewed_at': row['reviewed_at']
+                }
+            }
+            photos.append(photo)
+        
+        return success_response({
+            'photos': photos,
+            'total': total,
+            'page': page,
+            'per_page': per_page
+        })
+    
+    except Exception as e:
+        logger.error(f"Error listing photos: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/photos/<photo_id>/thumbnail', methods=['GET'])
+def get_photo_thumbnail(photo_id):
+    """Serve thumbnail image for a photo."""
+    try:
+        photo = get_photo(photo_id)
+        
+        if photo is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Photo not found: {photo_id}',
+                404
+            )
+        
+        # Check if file exists
+        if not os.path.exists(photo.file_path):
+            return error_response(
+                'NOT_FOUND',
+                f'Photo file not found: {photo.file_path}',
+                404
+            )
+        
+        # Generate or get cached thumbnail
+        thumbnail_path = thumbnail_generator.generate_thumbnail(Path(photo.file_path))
+        
+        if thumbnail_path is None or not thumbnail_path.exists():
+            return error_response(
+                'INTERNAL_ERROR',
+                'Failed to generate thumbnail',
+                500
+            )
+        
+        # Serve thumbnail
+        return send_file(
+            thumbnail_path,
+            mimetype='image/jpeg',
+            max_age=86400  # Cache for 24 hours
+        )
+    
+    except Exception as e:
+        logger.error(f"Error serving thumbnail: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/photos/<photo_id>/category', methods=['PUT'])
+def update_photo_category(photo_id):
+    """Update photo category."""
+    try:
+        photo = get_photo(photo_id)
+        
+        if photo is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Photo not found: {photo_id}',
+                404
+            )
+        
+        data = request.get_json()
+        
+        if not data or 'category' not in data:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Missing required field: category',
+                400
+            )
+        
+        category = data['category']
+        notes = data.get('notes')
+        
+        # Validate category
+        valid_categories = ['MUST_HAVE', 'GOOD', 'MAYBE', 'DISCARD', None]
+        if category not in valid_categories:
+            return error_response(
+                'VALIDATION_ERROR',
+                f'Invalid category: {category}',
+                400
+            )
+        
+        # Update or create photo selection
+        conn = get_db()
+        cursor = conn.cursor()
+        
+        reviewed_at = datetime.now().isoformat() if category else None
+        
+        cursor.execute("""
+            INSERT INTO photo_selections (id, session_id, photo_id, category, reviewed_at, notes)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id, photo_id) DO UPDATE SET
+                category = excluded.category,
+                reviewed_at = excluded.reviewed_at,
+                notes = excluded.notes
+        """, (
+            str(os.urandom(16).hex()),
+            photo.session_id,
+            photo_id,
+            category,
+            reviewed_at,
+            notes
+        ))
+        
+        conn.commit()
+        
+        # Update session reviewed count
+        cursor.execute("""
+            SELECT COUNT(*) FROM photo_selections
+            WHERE session_id = ? AND category IS NOT NULL
+        """, (photo.session_id,))
+        reviewed_count = cursor.fetchone()[0]
+        
+        update_session(photo.session_id, reviewed_count=reviewed_count)
+        
+        return success_response({
+            'photo_id': photo_id,
+            'category': category,
+            'reviewed_at': reviewed_at
+        })
+    
+    except Exception as e:
+        logger.error(f"Error updating photo category: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+# ============================================================================
+# Error Handlers
+# ============================================================================
+
 @app.errorhandler(404)
 def not_found(error):
     """Handle 404 errors."""
-    return jsonify({
-        'error': 'Not Found',
-        'message': 'The requested resource was not found'
-    }), 404
+    return error_response(
+        'NOT_FOUND',
+        'The requested resource was not found',
+        404
+    )
 
 
 @app.errorhandler(500)
 def internal_error(error):
     """Handle 500 errors."""
-    return jsonify({
-        'error': 'Internal Server Error',
-        'message': 'An unexpected error occurred'
-    }), 500
+    return error_response(
+        'INTERNAL_ERROR',
+        'An unexpected error occurred',
+        500
+    )
 
 
 @app.errorhandler(Exception)
 def handle_exception(error):
     """Handle all other exceptions."""
-    return jsonify({
-        'error': 'Server Error',
-        'message': str(error)
-    }), 500
+    logger.error(f"Unhandled exception: {error}", exc_info=True)
+    return error_response(
+        'INTERNAL_ERROR',
+        str(error),
+        500
+    )
 
 
 if __name__ == '__main__':
