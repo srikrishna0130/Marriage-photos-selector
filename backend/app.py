@@ -18,12 +18,18 @@ from models.session import (
 )
 from models.photo import get_photo, get_photos_by_session
 from models.cluster import get_clusters_by_session
-from models.photo_analysis import upsert_photo_analysis, get_analyses_by_session
+from models.photo_analysis import (
+    upsert_photo_analysis, get_analyses_by_session, update_photo_analysis
+)
 from services.photo_scanner import scan_directory, ScanStatistics
 from services.thumbnail_generator import ThumbnailGenerator
 from services.export_service import get_export_service
 from services.clustering_service import cluster_session_photos
 from services.quality_analyzer import analyze_photo
+from services.similarity_detector import (
+    group_similar_photos, get_similar_groups_with_best, 
+    get_similarity_statistics
+)
 
 # Configure logging
 logging.basicConfig(
@@ -387,11 +393,18 @@ def cluster_session(session_id):
 @app.route('/api/sessions/<session_id>/analyze', methods=['POST'])
 def analyze_session(session_id):
     """
-    Analyze all photos in a session for quality (blur and face detection).
+    Analyze all photos in a session for quality and similarity.
+    
+    Performs:
+    - Blur detection
+    - Face detection
+    - Perceptual hash computation
+    - Similar photo grouping
     
     Request body (optional):
         {
-            "blur_threshold": 100  // Custom blur threshold
+            "blur_threshold": 100,        // Custom blur threshold
+            "similarity_threshold": 10    // Hamming distance threshold
         }
     """
     try:
@@ -415,6 +428,7 @@ def analyze_session(session_id):
         # Get parameters from request
         data = request.get_json() or {}
         blur_threshold = data.get('blur_threshold', 100)
+        similarity_threshold = data.get('similarity_threshold', 10)
         
         # Validate parameters
         if blur_threshold <= 0 or blur_threshold > 1000:
@@ -424,15 +438,22 @@ def analyze_session(session_id):
                 400
             )
         
+        if similarity_threshold < 0 or similarity_threshold > 64:
+            return error_response(
+                'VALIDATION_ERROR',
+                'similarity_threshold must be between 0 and 64',
+                400
+            )
+        
         # Update session status
         update_session(session_id, status=SessionStatus.ANALYZING)
         
         # Get all photos in session
         photos = get_photos_by_session(session_id)
         
-        logger.info(f"Starting quality analysis for session {session_id} ({len(photos)} photos)")
+        logger.info(f"Starting analysis for session {session_id} ({len(photos)} photos)")
         
-        # Analyze each photo
+        # Phase 1: Analyze each photo for quality and compute hash
         analyzed_count = 0
         blurry_count = 0
         failed_count = 0
@@ -442,8 +463,12 @@ def analyze_session(session_id):
         
         for photo in photos:
             try:
-                # Analyze photo
-                analysis = analyze_photo(photo.file_path, blur_threshold=blur_threshold)
+                # Analyze photo (includes perceptual hash)
+                analysis = analyze_photo(
+                    photo.file_path, 
+                    blur_threshold=blur_threshold,
+                    compute_hash=True
+                )
                 
                 # Store results
                 upsert_photo_analysis(
@@ -451,7 +476,8 @@ def analyze_session(session_id):
                     blur_score=analysis['blur_score'],
                     is_blurry=analysis['is_blurry'],
                     face_count=analysis['face_count'],
-                    quality_score=analysis['quality_score']
+                    quality_score=analysis['quality_score'],
+                    perceptual_hash=analysis.get('perceptual_hash')
                 )
                 
                 analyzed_count += 1
@@ -466,6 +492,43 @@ def analyze_session(session_id):
                 logger.error(f"Failed to analyze photo {photo.id}: {e}")
                 failed_count += 1
         
+        logger.info(f"Phase 1 complete: {analyzed_count} photos analyzed")
+        
+        # Phase 2: Find similar photos and group them
+        logger.info("Phase 2: Finding similar photos...")
+        
+        # Get all analyses to include perceptual hashes
+        analyses = get_analyses_by_session(session_id)
+        analysis_dict = {a.photo_id: a for a in analyses}
+        
+        # Prepare photo data for similarity detection
+        photo_data = []
+        for photo in photos:
+            analysis = analysis_dict.get(photo.id)
+            if analysis and analysis.perceptual_hash:
+                photo_data.append({
+                    'id': photo.id,
+                    'file_path': photo.file_path,
+                    'perceptual_hash': analysis.perceptual_hash,
+                    'quality_score': analysis.quality_score,
+                    'is_blurry': analysis.is_blurry,
+                    'face_count': analysis.face_count,
+                    'timestamp': photo.timestamp.isoformat() if photo.timestamp else None
+                })
+        
+        # Find similar groups
+        photo_to_group = group_similar_photos(photo_data, threshold=similarity_threshold)
+        
+        # Update photo_analysis records with similar_group_id
+        for photo_id, group_id in photo_to_group.items():
+            update_photo_analysis(photo_id, similar_group_id=group_id)
+        
+        # Get statistics about groups
+        groups_with_best = get_similar_groups_with_best(photo_data, threshold=similarity_threshold)
+        similarity_stats = get_similarity_statistics(groups_with_best)
+        
+        logger.info(f"Phase 2 complete: Found {similarity_stats['total_groups']} similarity groups")
+        
         # Calculate statistics
         avg_blur_score = total_blur_score / analyzed_count if analyzed_count > 0 else 0
         blur_percentage = (blurry_count / analyzed_count * 100) if analyzed_count > 0 else 0
@@ -477,7 +540,8 @@ def analyze_session(session_id):
         
         logger.info(f"Analysis complete for session {session_id}: "
                    f"{analyzed_count} analyzed, {blurry_count} blurry, "
-                   f"{photos_with_faces} with faces, {failed_count} failed")
+                   f"{photos_with_faces} with faces, {failed_count} failed, "
+                   f"{similarity_stats['total_groups']} similar groups")
         
         return success_response({
             'status': 'ready',
@@ -492,7 +556,8 @@ def analyze_session(session_id):
                 'total_faces': total_face_count,
                 'photos_with_faces': photos_with_faces,
                 'average_faces_per_photo': round(avg_faces_per_photo, 2),
-                'face_photo_percentage': round(face_photo_percentage, 2)
+                'face_photo_percentage': round(face_photo_percentage, 2),
+                'similarity': similarity_stats
             }
         })
     
@@ -503,6 +568,122 @@ def analyze_session(session_id):
             update_session(session_id, status=SessionStatus.READY)
         except:
             pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/similar-groups', methods=['GET'])
+def get_similar_groups(session_id):
+    """
+    Get all similar photo groups for a session.
+    
+    Returns groups of similar photos with best photo identified in each group.
+    
+    Query parameters:
+        threshold (int): Hamming distance threshold (0-64, default 10)
+        min_group_size (int): Minimum photos in group to return (default 2)
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get query parameters
+        threshold = request.args.get('threshold', default=10, type=int)
+        min_group_size = request.args.get('min_group_size', default=2, type=int)
+        
+        # Validate parameters
+        if threshold < 0 or threshold > 64:
+            return error_response(
+                'VALIDATION_ERROR',
+                'threshold must be between 0 and 64',
+                400
+            )
+        
+        if min_group_size < 2:
+            return error_response(
+                'VALIDATION_ERROR',
+                'min_group_size must be at least 2',
+                400
+            )
+        
+        # Get all photos and analyses
+        photos = get_photos_by_session(session_id)
+        analyses = get_analyses_by_session(session_id)
+        analysis_dict = {a.photo_id: a for a in analyses}
+        
+        # Prepare photo data
+        photo_data = []
+        for photo in photos:
+            analysis = analysis_dict.get(photo.id)
+            if analysis and analysis.perceptual_hash:
+                photo_data.append({
+                    'id': photo.id,
+                    'file_path': photo.file_path,
+                    'filename': photo.filename,
+                    'perceptual_hash': analysis.perceptual_hash,
+                    'quality_score': analysis.quality_score,
+                    'is_blurry': analysis.is_blurry,
+                    'face_count': analysis.face_count,
+                    'timestamp': photo.timestamp.isoformat() if photo.timestamp else None
+                })
+        
+        if len(photo_data) < 2:
+            return success_response({
+                'groups': [],
+                'statistics': {
+                    'total_groups': 0,
+                    'total_similar_photos': 0,
+                    'largest_group_size': 0,
+                    'average_group_size': 0.0
+                }
+            })
+        
+        # Find similar groups
+        groups = get_similar_groups_with_best(photo_data, threshold=threshold)
+        
+        # Filter by min_group_size
+        groups = [g for g in groups if g['photo_count'] >= min_group_size]
+        
+        # Build detailed response
+        detailed_groups = []
+        for group in groups:
+            group_photos = []
+            for photo_id in group['photo_ids']:
+                # Find the photo
+                photo = next((p for p in photos if p.id == photo_id), None)
+                if photo:
+                    analysis = analysis_dict.get(photo_id)
+                    group_photos.append({
+                        'id': photo.id,
+                        'filename': photo.filename,
+                        'timestamp': photo.timestamp.isoformat() if photo.timestamp else None,
+                        'thumbnail_url': f"/api/photos/{photo.id}/thumbnail",
+                        'quality_score': analysis.quality_score if analysis else None,
+                        'is_best': photo_id == group['best_photo_id']
+                    })
+            
+            detailed_groups.append({
+                'group_id': group['group_id'],
+                'photo_count': group['photo_count'],
+                'best_photo_id': group['best_photo_id'],
+                'photos': group_photos
+            })
+        
+        # Calculate statistics
+        statistics = get_similarity_statistics(groups)
+        
+        return success_response({
+            'groups': detailed_groups,
+            'statistics': statistics
+        })
+    
+    except Exception as e:
+        logger.error(f"Error getting similar groups: {e}", exc_info=True)
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 

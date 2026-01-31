@@ -5,9 +5,11 @@ Blur detection using Laplacian variance method.
 
 import cv2
 import numpy as np
+import imagehash
 import logging
 from typing import Tuple, Optional
 from pathlib import Path
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -264,20 +266,21 @@ def get_blur_category(blur_score: float) -> str:
 
 def analyze_photo(
     photo_path: str,
-    blur_threshold: float = DEFAULT_BLUR_THRESHOLD
+    blur_threshold: float = DEFAULT_BLUR_THRESHOLD,
+    compute_hash: bool = True
 ) -> dict:
     """
     Run complete quality analysis on a photo.
     
-    Currently performs:
+    Performs:
     - Blur detection using Laplacian variance
     - Face detection using Haar Cascade
-    
-    Will be extended with similarity analysis in future milestones.
+    - Perceptual hash computation (for similarity detection)
     
     Args:
         photo_path: Path to photo file
         blur_threshold: Threshold for blur detection
+        compute_hash: Whether to compute perceptual hash (default True)
     
     Returns:
         Dictionary with analysis results:
@@ -288,7 +291,8 @@ def analyze_photo(
             'face_count': int,
             'has_faces': bool,
             'face_boxes': [(x, y, w, h), ...],
-            'quality_score': float
+            'quality_score': float,
+            'perceptual_hash': str (optional)
         }
     
     Raises:
@@ -303,6 +307,16 @@ def analyze_photo(
         # Detect faces
         face_count, face_boxes, has_faces = detect_faces(photo_path)
         
+        # Compute perceptual hash
+        perceptual_hash = None
+        if compute_hash:
+            try:
+                img = Image.open(photo_path)
+                ahash = imagehash.average_hash(img)
+                perceptual_hash = str(ahash)
+            except Exception as e:
+                logger.warning(f"Could not compute hash for {photo_path}: {e}")
+        
         # Calculate composite quality score (0-100)
         # Incorporates both blur and face detection
         # Weight: 60% blur quality, 40% face presence
@@ -310,7 +324,7 @@ def analyze_photo(
         face_quality = min(100.0, face_count * 15.0)  # Each face adds value, capped at 100
         quality_score = (blur_quality * 0.6) + (face_quality * 0.4)
         
-        return {
+        result = {
             'blur_score': blur_score,
             'is_blurry': is_blurry,
             'blur_category': blur_category,
@@ -319,6 +333,11 @@ def analyze_photo(
             'face_boxes': face_boxes,
             'quality_score': quality_score
         }
+        
+        if perceptual_hash:
+            result['perceptual_hash'] = perceptual_hash
+        
+        return result
     
     except Exception as e:
         logger.error(f"Failed to analyze photo {photo_path}: {e}")
