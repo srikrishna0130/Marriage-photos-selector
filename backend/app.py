@@ -30,6 +30,9 @@ from services.similarity_detector import (
     group_similar_photos, get_similar_groups_with_best, 
     get_similarity_statistics
 )
+from services.quality_scorer import (
+    calculate_quality_score, get_quality_distribution
+)
 
 # Configure logging
 logging.basicConfig(
@@ -464,13 +467,14 @@ def analyze_session(session_id):
         for photo in photos:
             try:
                 # Analyze photo (includes perceptual hash)
+                # Note: Initial quality score doesn't include uniqueness yet
                 analysis = analyze_photo(
                     photo.file_path, 
                     blur_threshold=blur_threshold,
                     compute_hash=True
                 )
                 
-                # Store results
+                # Store results (quality score will be recalculated after similarity grouping)
                 upsert_photo_analysis(
                     photo_id=photo.id,
                     blur_score=analysis['blur_score'],
@@ -513,23 +517,59 @@ def analyze_session(session_id):
                     'quality_score': analysis.quality_score,
                     'is_blurry': analysis.is_blurry,
                     'face_count': analysis.face_count,
+                    'blur_score': analysis.blur_score,
                     'timestamp': photo.timestamp.isoformat() if photo.timestamp else None
                 })
         
-        # Find similar groups
-        photo_to_group = group_similar_photos(photo_data, threshold=similarity_threshold)
-        
-        # Update photo_analysis records with similar_group_id
-        for photo_id, group_id in photo_to_group.items():
-            update_photo_analysis(photo_id, similar_group_id=group_id)
-        
-        # Get statistics about groups
+        # Find similar groups with best photo identified
         groups_with_best = get_similar_groups_with_best(photo_data, threshold=similarity_threshold)
+        
+        # Create mapping of photo_id to group_id and best_photo flags
+        photo_to_group = {}
+        best_photos = set()
+        for group in groups_with_best:
+            group_id = group['group_id']
+            for photo_id in group['photo_ids']:
+                photo_to_group[photo_id] = group_id
+            if group['best_photo_id']:
+                best_photos.add(group['best_photo_id'])
+        
+        # Phase 3: Recalculate quality scores with uniqueness factor
+        logger.info("Phase 3: Recalculating quality scores with uniqueness...")
+        
+        quality_scores = []
+        for photo in photos:
+            analysis = analysis_dict.get(photo.id)
+            if analysis:
+                similar_group_id = photo_to_group.get(photo.id)
+                is_best = photo.id in best_photos
+                
+                # Recalculate quality score with uniqueness component
+                new_quality_score = calculate_quality_score(
+                    blur_score=analysis.blur_score if analysis.blur_score else 250.0,
+                    face_count=analysis.face_count,
+                    is_similar=similar_group_id is not None,
+                    is_best_in_group=is_best
+                )
+                
+                # Update the photo analysis with new score and group info
+                update_photo_analysis(
+                    photo_id=photo.id,
+                    quality_score=new_quality_score,
+                    similar_group_id=similar_group_id
+                )
+                
+                quality_scores.append(new_quality_score)
+        
+        logger.info(f"Phase 3 complete: {len(quality_scores)} quality scores updated")
+        
+        # Get similarity statistics
         similarity_stats = get_similarity_statistics(groups_with_best)
         
-        logger.info(f"Phase 2 complete: Found {similarity_stats['total_groups']} similarity groups")
+        # Calculate quality statistics
+        quality_distribution = get_quality_distribution(quality_scores, num_bins=10)
         
-        # Calculate statistics
+        # Calculate other statistics
         avg_blur_score = total_blur_score / analyzed_count if analyzed_count > 0 else 0
         blur_percentage = (blurry_count / analyzed_count * 100) if analyzed_count > 0 else 0
         avg_faces_per_photo = total_face_count / analyzed_count if analyzed_count > 0 else 0
@@ -557,7 +597,12 @@ def analyze_session(session_id):
                 'photos_with_faces': photos_with_faces,
                 'average_faces_per_photo': round(avg_faces_per_photo, 2),
                 'face_photo_percentage': round(face_photo_percentage, 2),
-                'similarity': similarity_stats
+                'similarity': similarity_stats,
+                'quality': quality_distribution['statistics'],
+                'quality_distribution': {
+                    'bins': quality_distribution['bin_labels'],
+                    'counts': quality_distribution['counts']
+                }
             }
         })
     
@@ -568,6 +613,76 @@ def analyze_session(session_id):
             update_session(session_id, status=SessionStatus.READY)
         except:
             pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/quality-distribution', methods=['GET'])
+def get_quality_distribution_endpoint(session_id):
+    """
+    Get quality score distribution for a session.
+    
+    Returns histogram data of quality scores for visualization.
+    
+    Query parameters:
+        num_bins (int): Number of histogram bins (default 10, max 20)
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get query parameter
+        num_bins = request.args.get('num_bins', default=10, type=int)
+        
+        # Validate parameter
+        if num_bins < 1 or num_bins > 20:
+            return error_response(
+                'VALIDATION_ERROR',
+                'num_bins must be between 1 and 20',
+                400
+            )
+        
+        # Get all analyses for session
+        analyses = get_analyses_by_session(session_id)
+        
+        if not analyses:
+            return error_response(
+                'VALIDATION_ERROR',
+                'No quality analyses found. Run analysis first.',
+                400
+            )
+        
+        # Extract quality scores
+        quality_scores = [a.quality_score for a in analyses if a.quality_score is not None]
+        
+        if not quality_scores:
+            return error_response(
+                'VALIDATION_ERROR',
+                'No quality scores available. Run analysis first.',
+                400
+            )
+        
+        # Calculate distribution
+        distribution = get_quality_distribution(quality_scores, num_bins=num_bins)
+        
+        # Add additional metadata
+        result = {
+            'session_id': session_id,
+            'num_bins': num_bins,
+            'bin_labels': distribution['bin_labels'],
+            'counts': distribution['counts'],
+            'statistics': distribution['statistics']
+        }
+        
+        return success_response(result)
+    
+    except Exception as e:
+        logger.error(f"Error getting quality distribution: {e}", exc_info=True)
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 

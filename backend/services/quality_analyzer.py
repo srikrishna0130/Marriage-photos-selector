@@ -11,6 +11,8 @@ from typing import Tuple, Optional
 from pathlib import Path
 from PIL import Image
 
+from services.quality_scorer import calculate_quality_score_simple
+
 logger = logging.getLogger(__name__)
 
 # Threshold below which image is considered blurry
@@ -267,7 +269,9 @@ def get_blur_category(blur_score: float) -> str:
 def analyze_photo(
     photo_path: str,
     blur_threshold: float = DEFAULT_BLUR_THRESHOLD,
-    compute_hash: bool = True
+    compute_hash: bool = True,
+    similar_group_id: Optional[str] = None,
+    is_best_in_group: bool = False
 ) -> dict:
     """
     Run complete quality analysis on a photo.
@@ -276,11 +280,14 @@ def analyze_photo(
     - Blur detection using Laplacian variance
     - Face detection using Haar Cascade
     - Perceptual hash computation (for similarity detection)
+    - Composite quality score calculation
     
     Args:
         photo_path: Path to photo file
         blur_threshold: Threshold for blur detection
         compute_hash: Whether to compute perceptual hash (default True)
+        similar_group_id: Group ID if photo is in similarity group (optional)
+        is_best_in_group: True if this is the best photo in similarity group
     
     Returns:
         Dictionary with analysis results:
@@ -317,12 +324,13 @@ def analyze_photo(
             except Exception as e:
                 logger.warning(f"Could not compute hash for {photo_path}: {e}")
         
-        # Calculate composite quality score (0-100)
-        # Incorporates both blur and face detection
-        # Weight: 60% blur quality, 40% face presence
-        blur_quality = min(100.0, (blur_score / 500.0) * 100.0)
-        face_quality = min(100.0, face_count * 15.0)  # Each face adds value, capped at 100
-        quality_score = (blur_quality * 0.6) + (face_quality * 0.4)
+        # Calculate composite quality score using the quality scorer
+        quality_score = calculate_quality_score_simple(
+            blur_score=blur_score,
+            face_count=face_count,
+            similar_group_id=similar_group_id,
+            is_best_in_group=is_best_in_group
+        )
         
         result = {
             'blur_score': blur_score,
