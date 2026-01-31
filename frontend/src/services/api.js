@@ -70,6 +70,11 @@ export const sessionAPI = {
     });
     return response.data;
   },
+
+  getAnalysisProgress: async (sessionId) => {
+    const response = await apiClient.get(`/sessions/${sessionId}/analysis-progress`);
+    return response.data;
+  },
 };
 
 // Photo API

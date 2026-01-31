@@ -23,8 +23,10 @@ export const SessionProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [lastPosition, setLastPosition] = useState(null);
   const [sampledOnly, setSampledOnly] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState(null);
   
   const saveTimeoutRef = useRef(null);
+  const pollIntervalRef = useRef(null);
 
   // Save position to backend and localStorage
   const savePosition = useCallback(async (sessionId, photoIndex) => {
@@ -79,6 +81,57 @@ export const SessionProvider = ({ children }) => {
     }
   }, []);
 
+  // Poll for analysis progress
+  const pollAnalysisProgress = useCallback(async (sessionId) => {
+    try {
+      const progress = await sessionAPI.getAnalysisProgress(sessionId);
+      setAnalysisProgress(progress);
+      
+      // If analysis is complete or error, stop polling and reload session
+      if (progress.phase === 'complete' || progress.phase === 'error') {
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+        
+        // Reload session data if complete
+        if (progress.phase === 'complete') {
+          await loadSession(sessionId);
+        }
+      }
+      
+      return progress;
+    } catch (err) {
+      console.error('Failed to poll analysis progress:', err);
+      return null;
+    }
+  }, []);
+
+  // Start polling for analysis progress
+  const startAnalysisPolling = useCallback((sessionId) => {
+    // Clear any existing interval
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+    }
+    
+    // Poll immediately
+    pollAnalysisProgress(sessionId);
+    
+    // Then poll every 2 seconds
+    pollIntervalRef.current = setInterval(() => {
+      pollAnalysisProgress(sessionId);
+    }, 2000);
+  }, [pollAnalysisProgress]);
+
+  // Stop polling
+  const stopAnalysisPolling = useCallback(() => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+    setAnalysisProgress(null);
+  }, []);
+
   // Load session and its photos
   const loadSession = useCallback(async (sessionId) => {
     try {
@@ -88,6 +141,16 @@ export const SessionProvider = ({ children }) => {
       // Load session details
       const session = await sessionAPI.getSession(sessionId);
       setCurrentSession(session);
+
+      // Check if session is analyzing - start polling if so
+      if (session.status === 'analyzing') {
+        startAnalysisPolling(sessionId);
+        setLoading(false);
+        return session;
+      }
+
+      // Stop any polling if it was running
+      stopAnalysisPolling();
 
       // Load clusters for the session
       try {
@@ -147,7 +210,7 @@ export const SessionProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [loadPosition, sampledOnly]);
+  }, [loadPosition, sampledOnly, startAnalysisPolling, stopAnalysisPolling]);
 
   // Update current cluster when photo changes
   const updateCurrentCluster = useCallback((photoIndex) => {
@@ -352,6 +415,9 @@ export const SessionProvider = ({ children }) => {
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
+    
+    // Stop polling
+    stopAnalysisPolling();
 
     setCurrentSession(null);
     setPhotos([]);
@@ -360,13 +426,16 @@ export const SessionProvider = ({ children }) => {
     setCurrentClusterId(null);
     setLastPosition(null);
     setError(null);
-  }, [currentSession]);
+  }, [currentSession, stopAnalysisPolling]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
+      }
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
       }
     };
   }, []);
@@ -390,6 +459,7 @@ export const SessionProvider = ({ children }) => {
     loading,
     error,
     sampledOnly,
+    analysisProgress,
 
     // Actions
     loadSession,
@@ -405,6 +475,8 @@ export const SessionProvider = ({ children }) => {
     savePosition,
     toggleSampledFilter,
     setError,
+    startAnalysisPolling,
+    stopAnalysisPolling,
   };
 
   return (

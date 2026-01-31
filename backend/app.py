@@ -36,6 +36,8 @@ from services.quality_scorer import (
 from services.sampling_service import (
     smart_sample_session, get_sampling_statistics
 )
+from services.analysis_pipeline import get_analysis_pipeline
+import threading
 
 # Configure logging
 logging.basicConfig(
@@ -55,6 +57,7 @@ logger.info("Database initialized")
 # Initialize services
 thumbnail_generator = ThumbnailGenerator()
 export_service = get_export_service()
+analysis_pipeline = get_analysis_pipeline()
 
 
 def success_response(data, status_code=200):
@@ -150,6 +153,7 @@ def create_new_session():
         name = data['name']
         photo_dir = data['photo_dir']
         settings = data.get('settings', {})
+        auto_analyze = data.get('auto_analyze', True)
         
         # Validate photo directory exists
         if not os.path.exists(photo_dir):
@@ -169,12 +173,32 @@ def create_new_session():
         # Create session
         session = create_session(name, photo_dir, settings)
         
-        return success_response({
-            'id': session.id,
-            'name': session.name,
-            'status': session.status.value,
-            'message': f'Session created. Call /api/sessions/{session.id}/scan to start scanning.'
-        }, 201)
+        # Trigger analysis in background thread if auto_analyze is True
+        if auto_analyze:
+            analysis_options = data.get('analysis_options', {})
+            
+            def run_analysis():
+                analysis_pipeline.run_complete_analysis(
+                    session.id,
+                    options=analysis_options
+                )
+            
+            thread = threading.Thread(target=run_analysis, daemon=True)
+            thread.start()
+            
+            return success_response({
+                'id': session.id,
+                'name': session.name,
+                'status': SessionStatus.ANALYZING.value,
+                'message': 'Session created. Analysis started automatically.'
+            }, 201)
+        else:
+            return success_response({
+                'id': session.id,
+                'name': session.name,
+                'status': session.status.value,
+                'message': f'Session created. Call /api/sessions/{session.id}/scan to start scanning.'
+            }, 201)
     
     except Exception as e:
         logger.error(f"Error creating session: {e}", exc_info=True)
@@ -230,6 +254,57 @@ def get_session_details(session_id):
     
     except Exception as e:
         logger.error(f"Error getting session: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/analysis-progress', methods=['GET'])
+def get_analysis_progress(session_id):
+    """
+    Get current analysis progress for a session.
+    
+    Returns:
+        - phase: Current analysis phase (idle, scanning, clustering, etc.)
+        - current_step: Current step number
+        - total_steps: Total number of steps
+        - percentage: Progress percentage (0-100)
+        - message: Human-readable status message
+        - error: Error message if analysis failed
+        - started_at: When analysis started (ISO timestamp)
+        - completed_at: When analysis completed (ISO timestamp)
+        - eta_seconds: Estimated time remaining in seconds
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get progress from pipeline
+        progress = analysis_pipeline.get_progress(session_id)
+        
+        if progress is None:
+            # No progress tracked - return idle state based on session status
+            return success_response({
+                'session_id': session_id,
+                'phase': 'idle' if session.status == SessionStatus.CREATED else 'complete',
+                'current_step': 0,
+                'total_steps': 0,
+                'percentage': 0.0 if session.status == SessionStatus.CREATED else 100.0,
+                'message': 'No analysis in progress',
+                'error': None,
+                'started_at': None,
+                'completed_at': None,
+                'eta_seconds': None
+            })
+        
+        return success_response(progress.to_dict())
+    
+    except Exception as e:
+        logger.error(f"Error getting analysis progress: {e}", exc_info=True)
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 
