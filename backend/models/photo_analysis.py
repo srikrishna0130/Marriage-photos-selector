@@ -20,6 +20,7 @@ class PhotoAnalysis:
         blur_score: Laplacian variance (higher = sharper)
         is_blurry: True if below threshold
         face_count: Number of faces detected
+        has_faces: True if face_count > 0 (derived property)
         quality_score: Composite score 0-100
         perceptual_hash: pHash for similarity detection
         similar_group_id: Groups similar photos
@@ -33,6 +34,11 @@ class PhotoAnalysis:
     perceptual_hash: Optional[str] = None
     similar_group_id: Optional[str] = None
     
+    @property
+    def has_faces(self) -> bool:
+        """Returns True if photo has any faces detected."""
+        return self.face_count > 0
+    
     def to_dict(self) -> dict:
         """Convert to dictionary."""
         return {
@@ -41,6 +47,7 @@ class PhotoAnalysis:
             'blur_score': self.blur_score,
             'is_blurry': self.is_blurry,
             'face_count': self.face_count,
+            'has_faces': self.has_faces,
             'quality_score': self.quality_score,
             'perceptual_hash': self.perceptual_hash,
             'similar_group_id': self.similar_group_id

@@ -387,7 +387,7 @@ def cluster_session(session_id):
 @app.route('/api/sessions/<session_id>/analyze', methods=['POST'])
 def analyze_session(session_id):
     """
-    Analyze all photos in a session for quality (blur detection).
+    Analyze all photos in a session for quality (blur and face detection).
     
     Request body (optional):
         {
@@ -437,6 +437,8 @@ def analyze_session(session_id):
         blurry_count = 0
         failed_count = 0
         total_blur_score = 0
+        total_face_count = 0
+        photos_with_faces = 0
         
         for photo in photos:
             try:
@@ -456,6 +458,9 @@ def analyze_session(session_id):
                 if analysis['is_blurry']:
                     blurry_count += 1
                 total_blur_score += analysis['blur_score']
+                total_face_count += analysis['face_count']
+                if analysis['has_faces']:
+                    photos_with_faces += 1
                 
             except Exception as e:
                 logger.error(f"Failed to analyze photo {photo.id}: {e}")
@@ -464,12 +469,15 @@ def analyze_session(session_id):
         # Calculate statistics
         avg_blur_score = total_blur_score / analyzed_count if analyzed_count > 0 else 0
         blur_percentage = (blurry_count / analyzed_count * 100) if analyzed_count > 0 else 0
+        avg_faces_per_photo = total_face_count / analyzed_count if analyzed_count > 0 else 0
+        face_photo_percentage = (photos_with_faces / analyzed_count * 100) if analyzed_count > 0 else 0
         
         # Update session status back to ready
         update_session(session_id, status=SessionStatus.READY)
         
         logger.info(f"Analysis complete for session {session_id}: "
-                   f"{analyzed_count} analyzed, {blurry_count} blurry, {failed_count} failed")
+                   f"{analyzed_count} analyzed, {blurry_count} blurry, "
+                   f"{photos_with_faces} with faces, {failed_count} failed")
         
         return success_response({
             'status': 'ready',
@@ -480,7 +488,11 @@ def analyze_session(session_id):
                 'blurry': blurry_count,
                 'failed': failed_count,
                 'average_blur_score': round(avg_blur_score, 2),
-                'blur_percentage': round(blur_percentage, 2)
+                'blur_percentage': round(blur_percentage, 2),
+                'total_faces': total_face_count,
+                'photos_with_faces': photos_with_faces,
+                'average_faces_per_photo': round(avg_faces_per_photo, 2),
+                'face_photo_percentage': round(face_photo_percentage, 2)
             }
         })
     
