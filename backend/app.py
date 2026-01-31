@@ -19,6 +19,7 @@ from models.session import (
 from models.photo import get_photo, get_photos_by_session
 from services.photo_scanner import scan_directory, ScanStatistics
 from services.thumbnail_generator import ThumbnailGenerator
+from services.export_service import get_export_service
 
 # Configure logging
 logging.basicConfig(
@@ -37,6 +38,7 @@ logger.info("Database initialized")
 
 # Initialize services
 thumbnail_generator = ThumbnailGenerator()
+export_service = get_export_service()
 
 
 def success_response(data, status_code=200):
@@ -527,6 +529,126 @@ def update_photo_category(photo_id):
     
     except Exception as e:
         logger.error(f"Error updating photo category: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+# ============================================================================
+# Export Endpoints
+# ============================================================================
+
+@app.route('/api/sessions/<session_id>/export', methods=['POST'])
+def export_session_photos(session_id):
+    """Export selected photos to output folder."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        data = request.get_json()
+        
+        if not data:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Request body required',
+                400
+            )
+        
+        # Get parameters
+        categories = data.get('categories', ['MUST_HAVE', 'GOOD', 'MAYBE'])
+        output_dir = data.get('output_dir')
+        
+        # Validate categories
+        valid_categories = ['MUST_HAVE', 'GOOD', 'MAYBE', 'DISCARD']
+        for category in categories:
+            if category not in valid_categories:
+                return error_response(
+                    'VALIDATION_ERROR',
+                    f'Invalid category: {category}',
+                    400
+                )
+        
+        # Use default output directory if not provided
+        if not output_dir:
+            output_dir = os.path.join(os.path.dirname(session.photo_dir), 'exports')
+        
+        # Validate output directory
+        if not os.path.exists(output_dir):
+            try:
+                os.makedirs(output_dir, exist_ok=True)
+            except Exception as e:
+                return error_response(
+                    'VALIDATION_ERROR',
+                    f'Cannot create output directory: {e}',
+                    400
+                )
+        
+        if not os.path.isdir(output_dir):
+            return error_response(
+                'VALIDATION_ERROR',
+                f'Output path is not a directory: {output_dir}',
+                400
+            )
+        
+        # Perform export
+        logger.info(f"Starting export for session {session_id}")
+        stats = export_service.export_photos(
+            session_id=session_id,
+            output_dir=output_dir,
+            categories=categories
+        )
+        
+        logger.info(f"Export complete for session {session_id}: {stats.total_photos} photos")
+        
+        return success_response({
+            'message': 'Export completed successfully',
+            'statistics': stats.to_dict()
+        })
+    
+    except ValueError as e:
+        return error_response('VALIDATION_ERROR', str(e), 400)
+    except Exception as e:
+        logger.error(f"Error exporting session: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/export/preview', methods=['POST'])
+def preview_export(session_id):
+    """Preview export statistics without copying files."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        data = request.get_json() or {}
+        categories = data.get('categories', ['MUST_HAVE', 'GOOD', 'MAYBE'])
+        
+        # Validate categories
+        valid_categories = ['MUST_HAVE', 'GOOD', 'MAYBE', 'DISCARD']
+        for category in categories:
+            if category not in valid_categories:
+                return error_response(
+                    'VALIDATION_ERROR',
+                    f'Invalid category: {category}',
+                    400
+                )
+        
+        # Get preview
+        preview = export_service.preview_export(session_id, categories)
+        
+        return success_response(preview)
+    
+    except Exception as e:
+        logger.error(f"Error previewing export: {e}", exc_info=True)
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 

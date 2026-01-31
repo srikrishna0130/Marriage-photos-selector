@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
 import SaveStatusIndicator from './SaveStatusIndicator';
+import ExportDialog from './ExportDialog';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useSession } from '../context/SessionContext';
@@ -10,6 +11,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const [imageError, setImageError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showExportDialog, setShowExportDialog] = useState(false);
   const containerRef = useRef(null);
   const { currentSession, savePosition } = useSession();
 
@@ -128,6 +130,11 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
   const imageUrl = photoAPI.getFullImageUrl(photo.id);
 
+  const handleExportSuccess = (stats) => {
+    console.log('Export successful:', stats);
+    // Could show a toast notification here
+  };
+
   return (
     <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''}`} ref={containerRef}>
       <div className="photo-viewer-header">
@@ -150,6 +157,14 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
         <div className="header-actions">
           <SaveStatusIndicator status={saveStatus} error={saveError} />
+          
+          <button
+            className="btn-export"
+            onClick={() => setShowExportDialog(true)}
+            title="Export selected photos"
+          >
+            📦 Export
+          </button>
           
           <button
             className="btn-icon"
@@ -307,6 +322,16 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
             </span>
           )}
         </div>
+      )}
+
+      {/* Export Dialog */}
+      {showExportDialog && currentSession && (
+        <ExportDialog
+          sessionId={currentSession.id}
+          sessionName={currentSession.name}
+          onClose={() => setShowExportDialog(false)}
+          onSuccess={handleExportSuccess}
+        />
       )}
     </div>
   );
