@@ -178,6 +178,7 @@ def test_create_session(client, test_photo_dir):
         data=json.dumps({
             'name': 'New Session',
             'photo_dir': test_photo_dir,
+            'auto_analyze': False,  # Disable auto-analysis for testing
             'settings': {
                 'target_sample_count': 300
             }

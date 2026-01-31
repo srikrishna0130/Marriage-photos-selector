@@ -193,11 +193,11 @@ class AnalysisPipeline:
             
             scan_stats = scan_directory(session_id, session.photo_dir)
             
-            if scan_stats.total_photos == 0:
+            if scan_stats.total_processed == 0:
                 raise ValueError("No photos found in directory")
             
             # Update session with photo count
-            update_session(session_id, total_photos=scan_stats.total_photos)
+            update_session(session_id, total_photos=scan_stats.total_processed)
             
             self._update_progress(
                 session_id, AnalysisPhase.SCANNING, 1, 6,
