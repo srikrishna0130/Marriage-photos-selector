@@ -22,6 +22,7 @@ export const SessionProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lastPosition, setLastPosition] = useState(null);
+  const [sampledOnly, setSampledOnly] = useState(false);
   
   const saveTimeoutRef = useRef(null);
 
@@ -100,7 +101,7 @@ export const SessionProvider = ({ children }) => {
 
       // Load photos for the session
       const photosData = await photoAPI.listPhotos(sessionId, {
-        sampled_only: false,
+        sampled_only: sampledOnly,
         per_page: 1000,
       });
       
@@ -146,7 +147,7 @@ export const SessionProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [loadPosition]);
+  }, [loadPosition, sampledOnly]);
 
   // Update current cluster when photo changes
   const updateCurrentCluster = useCallback((photoIndex) => {
@@ -286,6 +287,57 @@ export const SessionProvider = ({ children }) => {
     }
   }, [currentSession]);
 
+  // Toggle sampled filter
+  const toggleSampledFilter = useCallback(async () => {
+    if (!currentSession) return;
+    
+    const newSampledOnly = !sampledOnly;
+    setSampledOnly(newSampledOnly);
+    
+    try {
+      setLoading(true);
+      
+      // Reload photos with new filter
+      const photosData = await photoAPI.listPhotos(currentSession.id, {
+        sampled_only: newSampledOnly,
+        per_page: 1000,
+      });
+      
+      // Restore categories from localStorage if available
+      const storageKey = `${STORAGE_PREFIX}session_${currentSession.id}_categories`;
+      const savedCategories = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // Merge localStorage categories with backend data
+      const photos = (photosData.photos || []).map(photo => {
+        const localCategory = savedCategories[photo.id];
+        if (localCategory) {
+          return {
+            ...photo,
+            selection: {
+              ...photo.selection,
+              category: localCategory.category,
+              is_reviewed: true,
+            }
+          };
+        }
+        return photo;
+      });
+      
+      setPhotos(photos);
+      setCurrentPhotoIndex(0); // Reset to first photo when filter changes
+      
+      // Update current cluster
+      if (photos.length > 0 && photos[0]?.cluster_id) {
+        setCurrentClusterId(photos[0].cluster_id);
+      }
+    } catch (err) {
+      setError(err.message);
+      console.error('Failed to toggle sampled filter:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentSession, sampledOnly]);
+
   // Clear session
   const clearSession = useCallback(() => {
     // Clear localStorage for completed session
@@ -337,6 +389,7 @@ export const SessionProvider = ({ children }) => {
     lastPosition,
     loading,
     error,
+    sampledOnly,
 
     // Actions
     loadSession,
@@ -350,6 +403,7 @@ export const SessionProvider = ({ children }) => {
     updatePhotoCategory,
     updateClusterName,
     savePosition,
+    toggleSampledFilter,
     setError,
   };
 

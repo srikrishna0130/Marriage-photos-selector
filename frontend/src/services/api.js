@@ -56,6 +56,14 @@ export const sessionAPI = {
     return response.data;
   },
 
+  sampleSession: async (sessionId, targetCount = 500, minPerCluster = 5) => {
+    const response = await apiClient.post(`/sessions/${sessionId}/sample`, {
+      target_count: targetCount,
+      min_per_cluster: minPerCluster,
+    });
+    return response.data;
+  },
+
   updatePosition: async (sessionId, position) => {
     const response = await apiClient.put(`/sessions/${sessionId}/position`, {
       last_position: position,

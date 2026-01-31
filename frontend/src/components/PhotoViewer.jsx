@@ -25,7 +25,9 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     goToCluster,
     nextCluster,
     prevCluster,
-    updateClusterName
+    updateClusterName,
+    sampledOnly,
+    toggleSampledFilter
   } = useSession();
 
   // Auto-save current position
@@ -185,11 +187,24 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
                   🗂️ {currentCluster.display_name || currentCluster.auto_name}
                 </span>
               )}
+              {photo.selection?.is_sampled && (
+                <span className="metadata-item sampled-indicator">
+                  ⭐ Sampled
+                </span>
+              )}
             </div>
           </div>
 
         <div className="header-actions">
           <SaveStatusIndicator status={saveStatus} error={saveError} />
+          
+          <button
+            className={`btn-toggle ${sampledOnly ? 'active' : ''}`}
+            onClick={toggleSampledFilter}
+            title="Toggle sampled photos filter"
+          >
+            ⭐ {sampledOnly ? 'Sampled Only' : 'All Photos'}
+          </button>
           
           <button
             className="btn-toggle"

@@ -33,6 +33,9 @@ from services.similarity_detector import (
 from services.quality_scorer import (
     calculate_quality_score, get_quality_distribution
 )
+from services.sampling_service import (
+    smart_sample_session, get_sampling_statistics
+)
 
 # Configure logging
 logging.basicConfig(
@@ -608,6 +611,105 @@ def analyze_session(session_id):
     
     except Exception as e:
         logger.error(f"Error analyzing session: {e}", exc_info=True)
+        # Update session status back to ready (with error)
+        try:
+            update_session(session_id, status=SessionStatus.READY)
+        except:
+            pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/sample', methods=['POST'])
+def sample_session(session_id):
+    """
+    Run smart sampling to reduce photos to review.
+    
+    Request body (all optional):
+        {
+            "target_count": 500,     // Target number of photos
+            "min_per_cluster": 5     // Minimum per cluster
+        }
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Check if session has photos
+        if session.total_photos == 0:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Session has no photos. Run scan first.',
+                400
+            )
+        
+        # Get parameters from request
+        data = request.get_json() or {}
+        target_count = data.get('target_count', 500)
+        min_per_cluster = data.get('min_per_cluster', 5)
+        
+        # Validate parameters
+        if target_count < 10 or target_count > session.total_photos:
+            return error_response(
+                'VALIDATION_ERROR',
+                f'target_count must be between 10 and {session.total_photos}',
+                400
+            )
+        
+        if min_per_cluster < 1 or min_per_cluster > 50:
+            return error_response(
+                'VALIDATION_ERROR',
+                'min_per_cluster must be between 1 and 50',
+                400
+            )
+        
+        # Update session status
+        update_session(session_id, status=SessionStatus.ANALYZING)
+        
+        # Run sampling
+        logger.info(f"Starting smart sampling for session {session_id}")
+        result = smart_sample_session(
+            session_id=session_id,
+            target_count=target_count,
+            min_per_cluster=min_per_cluster
+        )
+        
+        # Update session status back to ready
+        update_session(session_id, status=SessionStatus.READY)
+        
+        # Check if sampling was successful
+        if not result.get('success', False):
+            return error_response(
+                'SAMPLING_FAILED',
+                result.get('error', 'Sampling failed'),
+                400
+            )
+        
+        logger.info(f"Sampling complete for session {session_id}: "
+                   f"{result['sampled_count']} photos selected")
+        
+        return success_response({
+            'status': 'ready',
+            'message': 'Sampling completed successfully',
+            'statistics': {
+                'total_photos': result['total_photos'],
+                'sampled_count': result['sampled_count'],
+                'reduction_percent': result['reduction_percent'],
+                'cluster_count': result['cluster_count'],
+                'avg_per_cluster': result['avg_per_cluster'],
+                'min_allocation': result['min_allocation'],
+                'max_allocation': result['max_allocation']
+            },
+            'allocation_details': result['allocation_details']
+        })
+    
+    except Exception as e:
+        logger.error(f"Error sampling session: {e}", exc_info=True)
         # Update session status back to ready (with error)
         try:
             update_session(session_id, status=SessionStatus.READY)
