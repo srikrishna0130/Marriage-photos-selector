@@ -17,9 +17,11 @@ from models.session import (
     list_sessions, get_session_stats, SessionStatus
 )
 from models.photo import get_photo, get_photos_by_session
+from models.cluster import get_clusters_by_session
 from services.photo_scanner import scan_directory, ScanStatistics
 from services.thumbnail_generator import ThumbnailGenerator
 from services.export_service import get_export_service
+from services.clustering_service import cluster_session_photos
 
 # Configure logging
 logging.basicConfig(
@@ -286,6 +288,93 @@ def scan_session(session_id):
     except Exception as e:
         logger.error(f"Error scanning session: {e}", exc_info=True)
         # Update session status to ready (with error)
+        try:
+            update_session(session_id, status=SessionStatus.READY)
+        except:
+            pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/cluster', methods=['POST'])
+def cluster_session(session_id):
+    """
+    Trigger DBSCAN clustering for a session.
+    
+    Request body (all optional):
+        {
+            "epsilon_minutes": 30,  // Max time gap within cluster
+            "min_samples": 3        // Min photos per cluster
+        }
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Check if session has photos
+        if session.total_photos == 0:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Session has no photos. Run scan first.',
+                400
+            )
+        
+        # Get parameters from request
+        data = request.get_json() or {}
+        epsilon_minutes = data.get('epsilon_minutes', 30)
+        min_samples = data.get('min_samples', 3)
+        
+        # Validate parameters
+        if epsilon_minutes <= 0 or epsilon_minutes > 1440:  # Max 24 hours
+            return error_response(
+                'VALIDATION_ERROR',
+                'epsilon_minutes must be between 0 and 1440',
+                400
+            )
+        
+        if min_samples < 1 or min_samples > 100:
+            return error_response(
+                'VALIDATION_ERROR',
+                'min_samples must be between 1 and 100',
+                400
+            )
+        
+        # Update session status
+        update_session(session_id, status=SessionStatus.ANALYZING)
+        
+        # Run clustering
+        logger.info(f"Starting clustering for session {session_id}")
+        stats = cluster_session_photos(
+            session_id=session_id,
+            epsilon_minutes=epsilon_minutes,
+            min_samples=min_samples,
+            replace_existing=True
+        )
+        
+        # Update session status back to ready
+        update_session(session_id, status=SessionStatus.READY)
+        
+        # Get created clusters
+        clusters = get_clusters_by_session(session_id)
+        
+        logger.info(f"Clustering complete for session {session_id}: "
+                   f"{stats.num_clusters} clusters created")
+        
+        return success_response({
+            'status': 'ready',
+            'message': 'Clustering completed successfully',
+            'statistics': stats.to_dict(),
+            'clusters': [c.to_dict() for c in clusters]
+        })
+    
+    except Exception as e:
+        logger.error(f"Error clustering session: {e}", exc_info=True)
+        # Update session status back to ready (with error)
         try:
             update_session(session_id, status=SessionStatus.READY)
         except:
