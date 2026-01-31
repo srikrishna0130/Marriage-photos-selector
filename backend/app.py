@@ -18,10 +18,12 @@ from models.session import (
 )
 from models.photo import get_photo, get_photos_by_session
 from models.cluster import get_clusters_by_session
+from models.photo_analysis import upsert_photo_analysis, get_analyses_by_session
 from services.photo_scanner import scan_directory, ScanStatistics
 from services.thumbnail_generator import ThumbnailGenerator
 from services.export_service import get_export_service
 from services.clustering_service import cluster_session_photos
+from services.quality_analyzer import analyze_photo
 
 # Configure logging
 logging.basicConfig(
@@ -374,6 +376,116 @@ def cluster_session(session_id):
     
     except Exception as e:
         logger.error(f"Error clustering session: {e}", exc_info=True)
+        # Update session status back to ready (with error)
+        try:
+            update_session(session_id, status=SessionStatus.READY)
+        except:
+            pass
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/analyze', methods=['POST'])
+def analyze_session(session_id):
+    """
+    Analyze all photos in a session for quality (blur detection).
+    
+    Request body (optional):
+        {
+            "blur_threshold": 100  // Custom blur threshold
+        }
+    """
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Check if session has photos
+        if session.total_photos == 0:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Session has no photos. Run scan first.',
+                400
+            )
+        
+        # Get parameters from request
+        data = request.get_json() or {}
+        blur_threshold = data.get('blur_threshold', 100)
+        
+        # Validate parameters
+        if blur_threshold <= 0 or blur_threshold > 1000:
+            return error_response(
+                'VALIDATION_ERROR',
+                'blur_threshold must be between 0 and 1000',
+                400
+            )
+        
+        # Update session status
+        update_session(session_id, status=SessionStatus.ANALYZING)
+        
+        # Get all photos in session
+        photos = get_photos_by_session(session_id)
+        
+        logger.info(f"Starting quality analysis for session {session_id} ({len(photos)} photos)")
+        
+        # Analyze each photo
+        analyzed_count = 0
+        blurry_count = 0
+        failed_count = 0
+        total_blur_score = 0
+        
+        for photo in photos:
+            try:
+                # Analyze photo
+                analysis = analyze_photo(photo.file_path, blur_threshold=blur_threshold)
+                
+                # Store results
+                upsert_photo_analysis(
+                    photo_id=photo.id,
+                    blur_score=analysis['blur_score'],
+                    is_blurry=analysis['is_blurry'],
+                    face_count=analysis['face_count'],
+                    quality_score=analysis['quality_score']
+                )
+                
+                analyzed_count += 1
+                if analysis['is_blurry']:
+                    blurry_count += 1
+                total_blur_score += analysis['blur_score']
+                
+            except Exception as e:
+                logger.error(f"Failed to analyze photo {photo.id}: {e}")
+                failed_count += 1
+        
+        # Calculate statistics
+        avg_blur_score = total_blur_score / analyzed_count if analyzed_count > 0 else 0
+        blur_percentage = (blurry_count / analyzed_count * 100) if analyzed_count > 0 else 0
+        
+        # Update session status back to ready
+        update_session(session_id, status=SessionStatus.READY)
+        
+        logger.info(f"Analysis complete for session {session_id}: "
+                   f"{analyzed_count} analyzed, {blurry_count} blurry, {failed_count} failed")
+        
+        return success_response({
+            'status': 'ready',
+            'message': 'Analysis completed successfully',
+            'statistics': {
+                'total_photos': len(photos),
+                'analyzed': analyzed_count,
+                'blurry': blurry_count,
+                'failed': failed_count,
+                'average_blur_score': round(avg_blur_score, 2),
+                'blur_percentage': round(blur_percentage, 2)
+            }
+        })
+    
+    except Exception as e:
+        logger.error(f"Error analyzing session: {e}", exc_info=True)
         # Update session status back to ready (with error)
         try:
             update_session(session_id, status=SessionStatus.READY)
