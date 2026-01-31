@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { SessionProvider, useSession } from '../../context/SessionContext';
 import { sessionAPI, photoAPI } from '../../services/api';
@@ -6,6 +6,7 @@ import { sessionAPI, photoAPI } from '../../services/api';
 vi.mock('../../services/api', () => ({
   sessionAPI: {
     getSession: vi.fn(),
+    updatePosition: vi.fn(),
   },
   photoAPI: {
     listPhotos: vi.fn(),
@@ -17,6 +18,11 @@ describe('SessionContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('initializes with null session', () => {
@@ -133,6 +139,7 @@ describe('SessionContext', () => {
 
     sessionAPI.getSession.mockResolvedValue({ id: 'session-1' });
     photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+    sessionAPI.updatePosition.mockResolvedValue({ success: true });
 
     const { result } = renderHook(() => useSession(), {
       wrapper: SessionProvider,
@@ -146,7 +153,195 @@ describe('SessionContext', () => {
       result.current.nextPhoto();
     });
 
-    expect(localStorage.getItem('session_session-1_index')).toBe('1');
+    // Check localStorage was updated with new format
+    const savedPosition = JSON.parse(
+      localStorage.getItem('wedding_photo_selector_session_session-1_position')
+    );
+    expect(savedPosition.photoIndex).toBe(1);
+    expect(savedPosition.timestamp).toBeDefined();
+  });
+
+  it('restores position from localStorage on load', async () => {
+    const mockPhotos = [
+      { id: 'p1', filename: 'IMG_001.JPG' },
+      { id: 'p2', filename: 'IMG_002.JPG' },
+      { id: 'p3', filename: 'IMG_003.JPG' },
+    ];
+
+    // Pre-populate localStorage
+    localStorage.setItem(
+      'wedding_photo_selector_session_session-1_position',
+      JSON.stringify({
+        photoIndex: 2,
+        timestamp: new Date().toISOString(),
+      })
+    );
+
+    sessionAPI.getSession.mockResolvedValue({ id: 'session-1', last_position: 1 });
+    photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: SessionProvider,
+    });
+
+    await act(async () => {
+      await result.current.loadSession('session-1');
+    });
+
+    // Should restore from localStorage (takes precedence over backend)
+    expect(result.current.currentPhotoIndex).toBe(2);
+  });
+
+  it('debounces position updates to backend', async () => {
+    const mockPhotos = [
+      { id: 'p1', filename: 'IMG_001.JPG' },
+      { id: 'p2', filename: 'IMG_002.JPG' },
+      { id: 'p3', filename: 'IMG_003.JPG' },
+    ];
+
+    sessionAPI.getSession.mockResolvedValue({ id: 'session-1' });
+    photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+    sessionAPI.updatePosition.mockResolvedValue({ success: true });
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: SessionProvider,
+    });
+
+    await act(async () => {
+      await result.current.loadSession('session-1');
+    });
+
+    // Navigate multiple times quickly
+    act(() => {
+      result.current.nextPhoto();
+      result.current.nextPhoto();
+    });
+
+    // API should not be called yet
+    expect(sessionAPI.updatePosition).not.toHaveBeenCalled();
+
+    // Fast-forward past debounce time
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    // Now API should be called once with latest position
+    await waitFor(() => {
+      expect(sessionAPI.updatePosition).toHaveBeenCalledTimes(1);
+      expect(sessionAPI.updatePosition).toHaveBeenCalledWith('session-1', 2);
+    });
+  });
+
+  it('clears localStorage on session clear', async () => {
+    const mockPhotos = [{ id: 'p1', filename: 'IMG_001.JPG' }];
+
+    sessionAPI.getSession.mockResolvedValue({ id: 'session-1' });
+    photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+    sessionAPI.updatePosition.mockResolvedValue({ success: true });
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: SessionProvider,
+    });
+
+    await act(async () => {
+      await result.current.loadSession('session-1');
+    });
+
+    act(() => {
+      result.current.nextPhoto();
+    });
+
+    // Verify localStorage has data
+    expect(
+      localStorage.getItem('wedding_photo_selector_session_session-1_position')
+    ).toBeTruthy();
+
+    // Clear session
+    act(() => {
+      result.current.clearSession();
+    });
+
+    // Verify localStorage was cleared
+    expect(
+      localStorage.getItem('wedding_photo_selector_session_session-1_position')
+    ).toBeNull();
+  });
+
+  it('handles position save errors gracefully', async () => {
+    const mockPhotos = [
+      { id: 'p1', filename: 'IMG_001.JPG' },
+      { id: 'p2', filename: 'IMG_002.JPG' },
+    ];
+
+    sessionAPI.getSession.mockResolvedValue({ id: 'session-1' });
+    photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+    sessionAPI.updatePosition.mockRejectedValue(new Error('Network error'));
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: SessionProvider,
+    });
+
+    await act(async () => {
+      await result.current.loadSession('session-1');
+    });
+
+    act(() => {
+      result.current.nextPhoto();
+    });
+
+    // Fast-forward past debounce
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    await waitFor(() => {
+      // Should have logged error but not thrown
+      expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+
+    // localStorage should still be updated despite backend error
+    const savedPosition = JSON.parse(
+      localStorage.getItem('wedding_photo_selector_session_session-1_position')
+    );
+    expect(savedPosition.photoIndex).toBe(1);
+
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('exposes lastPosition state', async () => {
+    const mockPhotos = [
+      { id: 'p1', filename: 'IMG_001.JPG' },
+      { id: 'p2', filename: 'IMG_002.JPG' },
+    ];
+
+    sessionAPI.getSession.mockResolvedValue({ id: 'session-1', last_position: 0 });
+    photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
+    sessionAPI.updatePosition.mockResolvedValue({ success: true });
+
+    const { result } = renderHook(() => useSession(), {
+      wrapper: SessionProvider,
+    });
+
+    await act(async () => {
+      await result.current.loadSession('session-1');
+    });
+
+    expect(result.current.lastPosition).toBe(0);
+
+    act(() => {
+      result.current.nextPhoto();
+    });
+
+    // Fast-forward past debounce
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    await waitFor(() => {
+      expect(result.current.lastPosition).toBe(1);
+    });
   });
 
   it('clears session', async () => {

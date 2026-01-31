@@ -1,13 +1,31 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
+import SaveStatusIndicator from './SaveStatusIndicator';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
+import { useAutoSave } from '../hooks/useAutoSave';
+import { useSession } from '../context/SessionContext';
 
 const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos }) => {
   const [imageError, setImageError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const containerRef = useRef(null);
+  const { currentSession, savePosition } = useSession();
+
+  // Auto-save current position
+  const { saveStatus, error: saveError } = useAutoSave(
+    async (position) => {
+      if (currentSession) {
+        await savePosition(currentSession.id, position);
+      }
+    },
+    photoIndex,
+    {
+      debounceMs: 2000,
+      enabled: !!currentSession,
+    }
+  );
 
   useEffect(() => {
     setImageError(false);
@@ -131,6 +149,8 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
         </div>
 
         <div className="header-actions">
+          <SaveStatusIndicator status={saveStatus} error={saveError} />
+          
           <button
             className="btn-icon"
             onClick={toggleFullscreen}

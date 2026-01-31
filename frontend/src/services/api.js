@@ -55,6 +55,13 @@ export const sessionAPI = {
     const response = await apiClient.post(`/sessions/${sessionId}/analyze`);
     return response.data;
   },
+
+  updatePosition: async (sessionId, position) => {
+    const response = await apiClient.put(`/sessions/${sessionId}/position`, {
+      last_position: position,
+    });
+    return response.data;
+  },
 };
 
 // Photo API

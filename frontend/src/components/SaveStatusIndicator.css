@@ -1,0 +1,93 @@
+.save-status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.save-status-indicator .status-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.save-status-indicator .status-text {
+  line-height: 1;
+}
+
+/* Idle state */
+.save-status-indicator.status-idle {
+  opacity: 0.6;
+  color: #666;
+}
+
+/* Saving state */
+.save-status-indicator.status-saving {
+  background-color: #e3f2fd;
+  color: #1976d2;
+  border: 1px solid #90caf9;
+}
+
+.save-status-indicator.status-saving .spinner {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Saved state */
+.save-status-indicator.status-saved {
+  background-color: #e8f5e9;
+  color: #388e3c;
+  border: 1px solid #81c784;
+  animation: fadeIn 0.3s ease;
+}
+
+.save-status-indicator.status-saved .checkmark {
+  color: #4caf50;
+  font-weight: bold;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Error state */
+.save-status-indicator.status-error {
+  background-color: #ffebee;
+  color: #c62828;
+  border: 1px solid #ef5350;
+}
+
+.save-status-indicator.status-error .warning {
+  color: #f44336;
+  font-weight: bold;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .save-status-indicator {
+    font-size: 0.75rem;
+    padding: 0.375rem 0.5rem;
+  }
+
+  .save-status-indicator .status-icon {
+    font-size: 0.875rem;
+  }
+}
