@@ -1,0 +1,249 @@
+/* ============================================================================
+   Quality Indicators Styles
+   ============================================================================ */
+
+.quality-indicators {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+/* Compact mode for thumbnails */
+.quality-indicators.compact {
+  padding: 0.25rem;
+  gap: 0.25rem;
+  background: transparent;
+  box-shadow: none;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* Individual indicator */
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  background: #f9fafb;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: help;
+  position: relative;
+}
+
+.indicator:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.indicator-icon {
+  font-size: 1.125rem;
+  display: flex;
+  align-items: center;
+}
+
+.indicator-label {
+  color: #374151;
+}
+
+.indicator-value {
+  color: #6b7280;
+  font-weight: 600;
+  margin-left: 0.25rem;
+}
+
+/* Compact badges */
+.indicator-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  background: rgba(0, 0, 0, 0.75);
+  color: white;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* Blur warning indicator */
+.blur-warning {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.blur-warning .indicator-icon {
+  color: #f59e0b;
+}
+
+.blur-badge {
+  background: rgba(245, 158, 11, 0.9);
+}
+
+/* Face count indicator */
+.face-count {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.face-count .indicator-icon {
+  color: #3b82f6;
+}
+
+.face-badge {
+  background: rgba(59, 130, 246, 0.9);
+}
+
+/* Quality score indicator */
+.quality-score {
+  background: #f3f4f6;
+  border: 2px solid;
+  border-color: var(--quality-color, #6b7280);
+  position: relative;
+  overflow: hidden;
+  min-width: 140px;
+}
+
+.quality-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, 
+    var(--quality-color, #6b7280) 0%, 
+    transparent 100%
+  );
+  opacity: 0.15;
+  transition: width 0.3s ease;
+}
+
+.quality-score .indicator-label,
+.quality-score .indicator-value {
+  position: relative;
+  z-index: 1;
+}
+
+.quality-high {
+  border-color: #22c55e;
+  color: #166534;
+}
+
+.quality-high .indicator-icon {
+  color: #22c55e;
+}
+
+.quality-medium {
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.quality-medium .indicator-icon {
+  color: #f59e0b;
+}
+
+.quality-low {
+  border-color: #ef4444;
+  color: #991b1b;
+}
+
+.quality-low .indicator-icon {
+  color: #ef4444;
+}
+
+.quality-badge {
+  font-weight: 700;
+}
+
+.quality-badge.quality-high {
+  background: rgba(34, 197, 94, 0.9);
+}
+
+.quality-badge.quality-medium {
+  background: rgba(245, 158, 11, 0.9);
+}
+
+.quality-badge.quality-low {
+  background: rgba(239, 68, 68, 0.9);
+}
+
+/* Uniqueness indicators */
+.uniqueness {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+}
+
+.uniqueness-unique {
+  color: #5b21b6;
+}
+
+.uniqueness-unique .indicator-icon {
+  color: #7c3aed;
+}
+
+.uniqueness-best {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+
+.uniqueness-best .indicator-icon {
+  color: #3b82f6;
+}
+
+.uniqueness-duplicate {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.uniqueness-duplicate .indicator-icon {
+  color: #ef4444;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .quality-indicators:not(.compact) {
+    padding: 0.5rem;
+    gap: 0.375rem;
+  }
+
+  .indicator {
+    padding: 0.375rem 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .indicator-icon {
+    font-size: 1rem;
+  }
+
+  .quality-score {
+    min-width: 120px;
+  }
+}
+
+/* Animation for new indicators */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.indicator {
+  animation: slideIn 0.3s ease;
+}

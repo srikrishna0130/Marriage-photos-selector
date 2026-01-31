@@ -4,6 +4,8 @@ import CategorySelector from './CategorySelector';
 import SaveStatusIndicator from './SaveStatusIndicator';
 import ExportDialog from './ExportDialog';
 import ClusterNavigator from './ClusterNavigator';
+import QualityIndicators from './QualityIndicators';
+import SimilarPhotoGroup from './SimilarPhotoGroup';
 import './ClusterNavigator.css';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useAutoSave } from '../hooks/useAutoSave';
@@ -394,24 +396,35 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
         </div>
       )}
 
+      {/* Quality Indicators - Enhanced */}
       {photo.analysis && (
-        <div className="quality-indicators">
-          {photo.analysis.is_blurry && (
-            <span className="indicator warning" title="Blurry photo">
-              ⚠️ Blurry
-            </span>
-          )}
-          {photo.analysis.face_count > 0 && (
-            <span className="indicator info" title="Faces detected">
-              👤 {photo.analysis.face_count} {photo.analysis.face_count === 1 ? 'face' : 'faces'}
-            </span>
-          )}
-          {photo.analysis.quality_score && (
-            <span className="indicator" title="Quality score">
-              ⭐ {Math.round(photo.analysis.quality_score)}
-            </span>
-          )}
-        </div>
+        <QualityIndicators
+          isBlurry={photo.analysis.is_blurry}
+          blurScore={photo.analysis.blur_score}
+          faceCount={photo.analysis.face_count}
+          qualityScore={photo.analysis.quality_score}
+          uniquenessType={photo.analysis.uniqueness_type}
+          similarCount={photo.analysis.similar_count}
+          compact={false}
+        />
+      )}
+
+      {/* Similar Photo Group - if photo has similar photos */}
+      {photo.analysis?.similar_group_id && photo.similar_photos && photo.similar_photos.length > 0 && (
+        <SimilarPhotoGroup
+          photos={photo.similar_photos}
+          currentPhotoId={photo.id}
+          onSelect={(photoId) => {
+            // Find photo index and navigate to it
+            const photoIndex = photo.similar_photos.findIndex(p => p.id === photoId);
+            if (photoIndex !== -1) {
+              // This would require updating parent to navigate to specific photo
+              // For now, we'll just log it
+              console.log('Navigate to photo:', photoId);
+            }
+          }}
+          onCategoryChange={onCategoryChange}
+        />
       )}
 
       {/* Export Dialog */}

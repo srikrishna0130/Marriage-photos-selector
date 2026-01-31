@@ -930,3 +930,57 @@ body {
   flex: 1;
   color: #d1d5db;
 }
+
+/* ============================================================================
+   Quality Indicators & Tiers
+   ============================================================================ */
+
+/* Thumbnail quality overlay */
+.thumbnail-quality-overlay {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.25rem;
+  background: linear-gradient(to top, rgba(0,0,0,0.7), transparent);
+}
+
+/* Quality tier indicators on grid items */
+.photo-grid-item.tier-high {
+  border: 2px solid transparent;
+}
+
+.photo-grid-item.tier-high:hover {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.1);
+}
+
+.photo-grid-item.tier-medium {
+  border: 2px solid transparent;
+}
+
+.photo-grid-item.tier-medium:hover {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1);
+}
+
+.photo-grid-item.tier-low {
+  border: 2px solid transparent;
+}
+
+.photo-grid-item.tier-low:hover {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+}
+
+/* Visual distinction for quality on grid */
+.photo-grid-item.tier-low {
+  opacity: 0.8;
+}
+
+.photo-grid-item.tier-low:hover {
+  opacity: 1;
+}
+

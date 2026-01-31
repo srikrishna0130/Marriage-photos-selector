@@ -1,5 +1,6 @@
 import React from 'react';
 import { photoAPI } from '../services/api';
+import QualityIndicators from './QualityIndicators';
 
 const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
   if (!photos || photos.length === 0) {
@@ -20,6 +21,13 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
     return badges[category] || null;
   };
 
+  const getQualityTier = (qualityScore) => {
+    if (!qualityScore) return '';
+    if (qualityScore >= 80) return 'tier-high';
+    if (qualityScore >= 50) return 'tier-medium';
+    return 'tier-low';
+  };
+
   return (
     <div className="photo-grid">
       <div className="photo-grid-header">
@@ -29,11 +37,12 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
         {photos.map((photo, index) => {
           const badge = getCategoryBadge(photo.selection?.category);
           const isActive = index === currentIndex;
+          const qualityTier = getQualityTier(photo.analysis?.quality_score);
 
           return (
             <div
               key={photo.id}
-              className={`photo-grid-item ${isActive ? 'active' : ''}`}
+              className={`photo-grid-item ${isActive ? 'active' : ''} ${qualityTier}`}
               onClick={() => onPhotoClick(index)}
               title={photo.filename}
             >
@@ -56,6 +65,20 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
                 {isActive && (
                   <div className="active-indicator">
                     <span>▶</span>
+                  </div>
+                )}
+                {/* Quality indicators overlay */}
+                {photo.analysis && (
+                  <div className="thumbnail-quality-overlay">
+                    <QualityIndicators
+                      isBlurry={photo.analysis.is_blurry}
+                      blurScore={photo.analysis.blur_score}
+                      faceCount={photo.analysis.face_count}
+                      qualityScore={photo.analysis.quality_score}
+                      uniquenessType={photo.analysis.uniqueness_type}
+                      similarCount={photo.analysis.similar_count}
+                      compact={true}
+                    />
                   </div>
                 )}
               </div>
