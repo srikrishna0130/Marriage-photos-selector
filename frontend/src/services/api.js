@@ -101,7 +101,7 @@ export const clusterAPI = {
   },
 
   updateClusterName: async (clusterId, name) => {
-    const response = await apiClient.put(`/clusters/${clusterId}/name`, { name });
+    const response = await apiClient.put(`/clusters/${clusterId}`, { name });
     return response.data;
   },
 

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { sessionAPI, photoAPI } from '../services/api';
+import { sessionAPI, photoAPI, clusterAPI } from '../services/api';
 
 const SessionContext = createContext(null);
 
@@ -16,7 +16,9 @@ export const useSession = () => {
 export const SessionProvider = ({ children }) => {
   const [currentSession, setCurrentSession] = useState(null);
   const [photos, setPhotos] = useState([]);
+  const [clusters, setClusters] = useState([]);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [currentClusterId, setCurrentClusterId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lastPosition, setLastPosition] = useState(null);
@@ -86,6 +88,16 @@ export const SessionProvider = ({ children }) => {
       const session = await sessionAPI.getSession(sessionId);
       setCurrentSession(session);
 
+      // Load clusters for the session
+      try {
+        const clustersData = await clusterAPI.listClusters(sessionId);
+        const clustersList = clustersData.clusters || [];
+        setClusters(clustersList);
+      } catch (err) {
+        console.error('Failed to load clusters:', err);
+        setClusters([]);
+      }
+
       // Load photos for the session
       const photosData = await photoAPI.listPhotos(sessionId, {
         sampled_only: false,
@@ -119,6 +131,14 @@ export const SessionProvider = ({ children }) => {
       setCurrentPhotoIndex(savedPosition);
       setLastPosition(savedPosition);
 
+      // Update current cluster based on position
+      if (photos.length > 0 && savedPosition < photos.length) {
+        const currentPhoto = photos[savedPosition];
+        if (currentPhoto?.cluster_id) {
+          setCurrentClusterId(currentPhoto.cluster_id);
+        }
+      }
+
       return session;
     } catch (err) {
       setError(err.message);
@@ -128,16 +148,27 @@ export const SessionProvider = ({ children }) => {
     }
   }, [loadPosition]);
 
+  // Update current cluster when photo changes
+  const updateCurrentCluster = useCallback((photoIndex) => {
+    if (photos.length > 0 && photoIndex >= 0 && photoIndex < photos.length) {
+      const photo = photos[photoIndex];
+      if (photo?.cluster_id && photo.cluster_id !== currentClusterId) {
+        setCurrentClusterId(photo.cluster_id);
+      }
+    }
+  }, [photos, currentClusterId]);
+
   // Navigate to next photo
   const nextPhoto = useCallback(() => {
     setCurrentPhotoIndex((prevIndex) => {
       const newIndex = prevIndex < photos.length - 1 ? prevIndex + 1 : prevIndex;
       if (currentSession && newIndex !== prevIndex) {
         savePosition(currentSession.id, newIndex);
+        updateCurrentCluster(newIndex);
       }
       return newIndex;
     });
-  }, [photos.length, currentSession, savePosition]);
+  }, [photos.length, currentSession, savePosition, updateCurrentCluster]);
 
   // Navigate to previous photo
   const prevPhoto = useCallback(() => {
@@ -145,10 +176,11 @@ export const SessionProvider = ({ children }) => {
       const newIndex = prevIndex > 0 ? prevIndex - 1 : 0;
       if (currentSession && newIndex !== prevIndex) {
         savePosition(currentSession.id, newIndex);
+        updateCurrentCluster(newIndex);
       }
       return newIndex;
     });
-  }, [currentSession, savePosition]);
+  }, [currentSession, savePosition, updateCurrentCluster]);
 
   // Go to specific photo
   const goToPhoto = useCallback((index) => {
@@ -157,8 +189,62 @@ export const SessionProvider = ({ children }) => {
       if (currentSession) {
         savePosition(currentSession.id, index);
       }
+      updateCurrentCluster(index);
     }
-  }, [photos.length, currentSession, savePosition]);
+  }, [photos.length, currentSession, savePosition, updateCurrentCluster]);
+
+  // Navigate to cluster
+  const goToCluster = useCallback((clusterId) => {
+    // Find the first photo in the cluster
+    const clusterPhotoIndex = photos.findIndex(photo => photo.cluster_id === clusterId);
+    if (clusterPhotoIndex !== -1) {
+      goToPhoto(clusterPhotoIndex);
+      setCurrentClusterId(clusterId);
+    }
+  }, [photos, goToPhoto]);
+
+  // Navigate to next cluster
+  const nextCluster = useCallback(() => {
+    if (clusters.length === 0) return;
+    
+    const currentClusterIndex = clusters.findIndex(c => c.id === currentClusterId);
+    if (currentClusterIndex === -1 || currentClusterIndex >= clusters.length - 1) return;
+    
+    const nextCluster = clusters[currentClusterIndex + 1];
+    goToCluster(nextCluster.id);
+  }, [clusters, currentClusterId, goToCluster]);
+
+  // Navigate to previous cluster
+  const prevCluster = useCallback(() => {
+    if (clusters.length === 0) return;
+    
+    const currentClusterIndex = clusters.findIndex(c => c.id === currentClusterId);
+    if (currentClusterIndex <= 0) return;
+    
+    const prevCluster = clusters[currentClusterIndex - 1];
+    goToCluster(prevCluster.id);
+  }, [clusters, currentClusterId, goToCluster]);
+
+  // Update cluster name
+  const updateClusterName = useCallback(async (clusterId, name) => {
+    try {
+      await clusterAPI.updateClusterName(clusterId, name);
+      
+      // Update local state
+      setClusters((prevClusters) =>
+        prevClusters.map((cluster) =>
+          cluster.id === clusterId
+            ? { ...cluster, name, display_name: name }
+            : cluster
+        )
+      );
+
+      return true;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  }, []);
 
   // Update photo category
   const updatePhotoCategory = useCallback(async (photoId, category) => {
@@ -217,7 +303,9 @@ export const SessionProvider = ({ children }) => {
 
     setCurrentSession(null);
     setPhotos([]);
+    setClusters([]);
     setCurrentPhotoIndex(0);
+    setCurrentClusterId(null);
     setLastPosition(null);
     setError(null);
   }, [currentSession]);
@@ -234,12 +322,18 @@ export const SessionProvider = ({ children }) => {
   // Get current photo
   const currentPhoto = photos[currentPhotoIndex] || null;
 
+  // Get current cluster
+  const currentCluster = clusters.find(c => c.id === currentClusterId) || null;
+
   const value = {
     // State
     currentSession,
     photos,
+    clusters,
     currentPhotoIndex,
     currentPhoto,
+    currentCluster,
+    currentClusterId,
     lastPosition,
     loading,
     error,
@@ -250,7 +344,11 @@ export const SessionProvider = ({ children }) => {
     nextPhoto,
     prevPhoto,
     goToPhoto,
+    goToCluster,
+    nextCluster,
+    prevCluster,
     updatePhotoCategory,
+    updateClusterName,
     savePosition,
     setError,
   };

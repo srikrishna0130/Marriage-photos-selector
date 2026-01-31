@@ -625,6 +625,123 @@ def update_photo_category(photo_id):
 # Export Endpoints
 # ============================================================================
 
+# ============================================================================
+# Cluster Endpoints
+# ============================================================================
+
+@app.route('/api/sessions/<session_id>/clusters', methods=['GET'])
+def get_session_clusters(session_id):
+    """Get all clusters for a session."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        # Get clusters
+        clusters = get_clusters_by_session(session_id)
+        
+        return success_response({
+            'clusters': [c.to_dict() for c in clusters]
+        })
+    
+    except Exception as e:
+        logger.error(f"Error getting clusters: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/clusters/<cluster_id>', methods=['PUT'])
+def update_cluster_endpoint(cluster_id):
+    """Update cluster name."""
+    try:
+        from models.cluster import get_cluster, update_cluster
+        
+        cluster = get_cluster(cluster_id)
+        
+        if cluster is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Cluster not found: {cluster_id}',
+                404
+            )
+        
+        data = request.get_json()
+        
+        if not data or 'name' not in data:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Missing required field: name',
+                400
+            )
+        
+        name = data['name']
+        
+        # Update cluster
+        success = update_cluster(cluster_id, name=name)
+        
+        if not success:
+            return error_response(
+                'INTERNAL_ERROR',
+                'Failed to update cluster',
+                500
+            )
+        
+        # Return updated cluster
+        updated_cluster = get_cluster(cluster_id)
+        
+        return success_response({
+            'cluster': updated_cluster.to_dict()
+        })
+    
+    except Exception as e:
+        logger.error(f"Error updating cluster: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/position', methods=['PUT'])
+def update_session_position(session_id):
+    """Update session's last position."""
+    try:
+        session = get_session(session_id)
+        
+        if session is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Session not found: {session_id}',
+                404
+            )
+        
+        data = request.get_json()
+        
+        if not data or 'last_position' not in data:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Missing required field: last_position',
+                400
+            )
+        
+        last_position = data['last_position']
+        
+        # Update session
+        update_session(session_id, last_position=last_position)
+        
+        return success_response({
+            'last_position': last_position
+        })
+    
+    except Exception as e:
+        logger.error(f"Error updating position: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+# ============================================================================
+# Export Endpoints
+# ============================================================================
+
 @app.route('/api/sessions/<session_id>/export', methods=['POST'])
 def export_session_photos(session_id):
     """Export selected photos to output folder."""
