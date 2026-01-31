@@ -201,7 +201,7 @@ class AnalysisPipeline:
             
             self._update_progress(
                 session_id, AnalysisPhase.SCANNING, 1, 6,
-                f"Scanned {scan_stats.total_photos} photos", progress_callback
+                f"Scanned {scan_stats.total_processed} photos", progress_callback
             )
             
             # Phase 2: Cluster photos
