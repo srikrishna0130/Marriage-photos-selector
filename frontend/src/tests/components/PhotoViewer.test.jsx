@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import PhotoViewer from '../../components/PhotoViewer';
 import { photoAPI } from '../../services/api';
@@ -7,6 +7,26 @@ vi.mock('../../services/api', () => ({
   photoAPI: {
     getFullImageUrl: vi.fn((id) => `http://test.com/full/${id}`),
   },
+}));
+
+// Mock the SessionContext
+vi.mock('../../context/SessionContext', () => ({
+  useSession: vi.fn(() => ({
+    currentSession: { id: 'test-session' },
+    savePosition: vi.fn(),
+  })),
+}));
+
+// Mock the hooks
+vi.mock('../../hooks/useKeyboardNav', () => ({
+  useKeyboardNav: vi.fn(),
+}));
+
+vi.mock('../../hooks/useAutoSave', () => ({
+  useAutoSave: vi.fn(() => ({
+    saveStatus: 'idle',
+    error: null,
+  })),
 }));
 
 describe('PhotoViewer', () => {

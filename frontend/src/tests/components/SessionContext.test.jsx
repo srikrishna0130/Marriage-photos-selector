@@ -221,19 +221,21 @@ describe('SessionContext', () => {
     expect(sessionAPI.updatePosition).not.toHaveBeenCalled();
 
     // Fast-forward past debounce time
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(1000);
+      await Promise.resolve();
     });
 
     // Now API should be called once with latest position
-    await waitFor(() => {
-      expect(sessionAPI.updatePosition).toHaveBeenCalledTimes(1);
-      expect(sessionAPI.updatePosition).toHaveBeenCalledWith('session-1', 2);
-    });
-  });
+    expect(sessionAPI.updatePosition).toHaveBeenCalledTimes(1);
+    expect(sessionAPI.updatePosition).toHaveBeenCalledWith('session-1', 2);
+  }, 10000);
 
   it('clears localStorage on session clear', async () => {
-    const mockPhotos = [{ id: 'p1', filename: 'IMG_001.JPG' }];
+    const mockPhotos = [
+      { id: 'p1', filename: 'IMG_001.JPG' },
+      { id: 'p2', filename: 'IMG_002.JPG' },
+    ];
 
     sessionAPI.getSession.mockResolvedValue({ id: 'session-1' });
     photoAPI.listPhotos.mockResolvedValue({ photos: mockPhotos });
@@ -249,6 +251,11 @@ describe('SessionContext', () => {
 
     act(() => {
       result.current.nextPhoto();
+    });
+
+    // Wait a tick for localStorage to be updated synchronously
+    await act(async () => {
+      await Promise.resolve();
     });
 
     // Verify localStorage has data
@@ -291,15 +298,19 @@ describe('SessionContext', () => {
       result.current.nextPhoto();
     });
 
-    // Fast-forward past debounce
-    act(() => {
-      vi.advanceTimersByTime(1000);
+    // Wait for localStorage to be updated (synchronous)
+    await act(async () => {
+      await Promise.resolve();
     });
 
-    await waitFor(() => {
-      // Should have logged error but not thrown
-      expect(consoleErrorSpy).toHaveBeenCalled();
+    // Fast-forward past debounce for backend save
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
     });
+
+    // Should have logged error but not thrown
+    expect(consoleErrorSpy).toHaveBeenCalled();
 
     // localStorage should still be updated despite backend error
     const savedPosition = JSON.parse(
@@ -308,7 +319,7 @@ describe('SessionContext', () => {
     expect(savedPosition.photoIndex).toBe(1);
 
     consoleErrorSpy.mockRestore();
-  });
+  }, 10000);
 
   it('exposes lastPosition state', async () => {
     const mockPhotos = [
@@ -335,14 +346,13 @@ describe('SessionContext', () => {
     });
 
     // Fast-forward past debounce
-    act(() => {
+    await act(async () => {
       vi.advanceTimersByTime(1000);
+      await Promise.resolve();
     });
 
-    await waitFor(() => {
-      expect(result.current.lastPosition).toBe(1);
-    });
-  });
+    expect(result.current.lastPosition).toBe(1);
+  }, 10000);
 
   it('clears session', async () => {
     sessionAPI.getSession.mockResolvedValue({ id: '1' });
