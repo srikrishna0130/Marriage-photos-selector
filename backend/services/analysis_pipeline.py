@@ -221,7 +221,7 @@ class AnalysisPipeline:
             
             self._update_progress(
                 session_id, AnalysisPhase.CLUSTERING, 2, 6,
-                f"Created {cluster_stats['total_clusters']} clusters", progress_callback
+                f"Created {cluster_stats.total_clusters} clusters", progress_callback
             )
             
             # Phase 3: Analyze quality (blur and faces)
@@ -280,7 +280,7 @@ class AnalysisPipeline:
             
             self._update_progress(
                 session_id, AnalysisPhase.GROUPING_SIMILAR, 4, 6,
-                f"Found {similar_stats['total_groups']} similar groups", progress_callback
+                f"Found {similar_stats.total_groups} similar groups", progress_callback
             )
             
             # Phase 5: Calculate quality scores
@@ -319,7 +319,7 @@ class AnalysisPipeline:
             
             self._update_progress(
                 session_id, AnalysisPhase.SAMPLING, 6, 6,
-                f"Selected {sampling_stats['total_sampled']} photos for review", progress_callback
+                f"Selected {sampling_stats.total_sampled} photos for review", progress_callback
             )
             
             # Mark as complete
