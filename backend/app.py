@@ -156,10 +156,28 @@ def create_new_session():
                 400
             )
         
-        name = data['name']
+        name = data['name'].strip()
         photo_dir = data['photo_dir']
         settings = data.get('settings', {})
         auto_analyze = data.get('auto_analyze', True)
+        
+        # Validate name is not empty
+        if not name:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Session name cannot be empty',
+                400
+            )
+        
+        # Check for duplicate session name (case-insensitive)
+        existing_sessions = list_sessions()
+        for session in existing_sessions:
+            if session.name.lower() == name.lower():
+                return error_response(
+                    'DUPLICATE_SESSION',
+                    f'A session named "{session.name}" already exists. Please use a different name.',
+                    409
+                )
         
         # Validate photo directory exists
         if not os.path.exists(photo_dir):

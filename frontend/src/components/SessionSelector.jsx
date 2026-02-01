@@ -32,6 +32,11 @@ const SessionSelector = ({ onSessionSelect }) => {
   const handleCreateSession = async (e) => {
     e.preventDefault();
     
+    // Prevent double submission
+    if (creating) {
+      return;
+    }
+    
     if (!formData.name.trim() || !formData.photoDir.trim()) {
       setError('Please provide session name and photo directory');
       return;
@@ -55,9 +60,15 @@ const SessionSelector = ({ onSessionSelect }) => {
       // Auto-select the new session
       onSessionSelect(session);
     } catch (err) {
-      setError(err.message);
+      // Handle duplicate session error
+      if (err.response?.data?.error?.code === 'DUPLICATE_SESSION') {
+        setError(err.response.data.error.message);
+      } else {
+        setError(err.message);
+      }
     } finally {
-      setCreating(false);
+      // Re-enable button after a delay to prevent rapid clicks
+      setTimeout(() => setCreating(false), 1000);
     }
   };
 
@@ -162,7 +173,7 @@ const SessionSelector = ({ onSessionSelect }) => {
               <button
                 type="submit"
                 className="btn-primary"
-                disabled={creating}
+                disabled={creating || !formData.name.trim() || !formData.photoDir.trim()}
               >
                 {creating ? 'Creating...' : 'Create Session'}
               </button>
