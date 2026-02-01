@@ -159,7 +159,8 @@ def update_session(
     status: Optional[SessionStatus] = None,
     total_photos: Optional[int] = None,
     reviewed_count: Optional[int] = None,
-    last_position: Optional[int] = None,`n    settings: Optional[Dict[str, Any]] = None
+    last_position: Optional[int] = None,
+    settings: Optional[Dict[str, Any]] = None
 ) -> Optional[Session]:
     """
     Update a session.
