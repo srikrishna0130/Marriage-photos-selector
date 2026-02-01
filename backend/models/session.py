@@ -42,6 +42,7 @@ class Session:
     status: SessionStatus = SessionStatus.CREATED
     total_photos: int = 0
     reviewed_count: int = 0
+    last_position: int = 0
     settings: Dict[str, Any] = field(default_factory=dict)
     
     def to_dict(self) -> Dict[str, Any]:
@@ -55,6 +56,7 @@ class Session:
             "status": self.status.value,
             "total_photos": self.total_photos,
             "reviewed_count": self.reviewed_count,
+            "last_position": self.last_position,
             "settings": self.settings
         }
     
@@ -72,6 +74,7 @@ class Session:
             status=SessionStatus(row['status']),
             total_photos=row['total_photos'],
             reviewed_count=row['reviewed_count'],
+            last_position=row['last_position'] or 0,
             settings=settings
         )
 
