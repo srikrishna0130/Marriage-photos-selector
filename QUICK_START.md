@@ -2,18 +2,19 @@
 
 ## 🚀 Starting the Application
 
-### Recommended: One-Command Startup
+### Best Options:
+
+**Want to see logs? Use the batch file:** ✨
+```bash
+start.bat
+```
+Opens two separate windows with clear logs for backend and frontend.
+
+**Quick start with auto-browser:**
 ```bash
 python start.py
 ```
-
-**What it does:**
-- ✅ Checks if dependencies are installed
-- ✅ Starts Flask backend (port 5000)
-- ✅ Starts React frontend (port 5173)
-- ✅ Opens your browser automatically
-- ✅ Monitors both servers
-- ✅ Press **Ctrl+C** to stop everything cleanly
+One command, but logs are interleaved in the same console.
 
 ### Alternative Methods
 

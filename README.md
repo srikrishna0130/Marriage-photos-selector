@@ -48,7 +48,7 @@ An intelligent photo selection application that helps review and select 200-300 
 
 ### Running the Application
 
-**Option 1: One-Command Startup (Recommended)**
+**Option 1: One-Command Startup with Logs** ⭐
 ```bash
 python start.py
 ```
@@ -56,21 +56,25 @@ This will:
 - ✅ Check dependencies
 - ✅ Start both backend and frontend
 - ✅ Open browser automatically
+- ✅ **Show all logs in the console (interleaved)**
 - ✅ Handle graceful shutdown with Ctrl+C
 
-**Option 2: Windows Batch File**
+**Option 2: Windows Batch File (Separate Log Windows)** 
 ```bash
 start.bat
 ```
-Opens two terminal windows (one for backend, one for frontend).
+Best for viewing logs separately:
+- Opens two terminal windows (one for backend, one for frontend)
+- Each window shows its own logs clearly
+- Close windows to stop servers
 
-**Option 3: Quick Dev Start**
+**Option 3: Quick Dev Start (Separate Windows)**
 ```bash
 python dev.py
 ```
 Lightweight script that opens servers in separate windows.
 
-**Option 4: Manual Start** (Two terminals)
+**Option 4: Manual Start (Full Control)**
 ```bash
 # Terminal 1 - Backend
 cd backend
@@ -83,6 +87,8 @@ npm run dev
 ```
 
 Then open http://localhost:5173
+
+**💡 Tip:** Use `start.bat` if you want clean, separate logs for each server!
 
 ## Development
 
