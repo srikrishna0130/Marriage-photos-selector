@@ -79,7 +79,7 @@ class Session:
 def create_session(
     name: str,
     photo_dir: str,
-    settings: Optional[Dict[str, Any]] = None
+    last_position: Optional[int] = None,`n    settings: Optional[Dict[str, Any]] = None
 ) -> Session:
     """
     Create a new session.
@@ -122,7 +122,7 @@ def create_session(
         session.updated_at.isoformat(),
         session.status.value,
         session.total_photos,
-        session.reviewed_count,
+        session.reviewed_count,`n        session.last_position,
         json.dumps(session.settings)
     ))
     
@@ -159,7 +159,7 @@ def update_session(
     status: Optional[SessionStatus] = None,
     total_photos: Optional[int] = None,
     reviewed_count: Optional[int] = None,
-    settings: Optional[Dict[str, Any]] = None
+    last_position: Optional[int] = None,`n    settings: Optional[Dict[str, Any]] = None
 ) -> Optional[Session]:
     """
     Update a session.
@@ -169,7 +169,7 @@ def update_session(
         name: New name (optional)
         status: New status (optional)
         total_photos: New total count (optional)
-        reviewed_count: New reviewed count (optional)
+        reviewed_count: New reviewed count (optional)`n        last_position: Last viewed photo position (optional)
         settings: New settings (optional)
         
     Returns:
@@ -188,7 +188,7 @@ def update_session(
         session.total_photos = total_photos
     if reviewed_count is not None:
         session.reviewed_count = reviewed_count
-    if settings is not None:
+    if last_position is not None:`n        session.last_position = last_position`n    if settings is not None:
         session.settings = settings
     
     session.updated_at = datetime.now()
@@ -199,13 +199,13 @@ def update_session(
     cursor.execute("""
         UPDATE sessions 
         SET name = ?, status = ?, total_photos = ?, 
-            reviewed_count = ?, settings_json = ?, updated_at = ?
+            reviewed_count = ?, last_position = ?, settings_json = ?, updated_at = ?
         WHERE id = ?
     """, (
         session.name,
         session.status.value,
         session.total_photos,
-        session.reviewed_count,
+        session.reviewed_count,`n        session.last_position,
         json.dumps(session.settings),
         session.updated_at.isoformat(),
         session_id
@@ -316,7 +316,7 @@ def get_session_stats(session_id: str) -> Optional[Dict[str, Any]]:
     return {
         'session_id': session_id,
         'total_photos': session.total_photos,
-        'reviewed_count': session.reviewed_count,
+        'reviewed_count': session.reviewed_count,`n        session.last_position,
         'sampled_count': sampled_count,
         'by_category': {
             'MUST_HAVE': category_counts.get('MUST_HAVE', 0),
