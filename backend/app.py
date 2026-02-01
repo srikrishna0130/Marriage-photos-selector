@@ -11,7 +11,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 
-from models.database import init_db, get_db
+from models.database import init_db, get_db, close_db
 from models.session import (
     create_session, get_session, update_session, delete_session,
     list_sessions, get_session_stats, SessionStatus
@@ -58,6 +58,12 @@ logger.info("Database initialized")
 thumbnail_generator = ThumbnailGenerator()
 export_service = get_export_service()
 analysis_pipeline = get_analysis_pipeline()
+
+
+@app.teardown_appcontext
+def teardown_db(exception=None):
+    """Close database connection when request context ends."""
+    close_db()
 
 
 def success_response(data, status_code=200):

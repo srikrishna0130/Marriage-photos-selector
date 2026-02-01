@@ -7,18 +7,21 @@ import os
 from pathlib import Path
 from typing import Optional
 from contextlib import contextmanager
+import threading
 
 
 # Default database path
 DEFAULT_DB_PATH = Path(__file__).parent.parent / "data" / "wedding_photos.db"
 
 # Thread-local storage for database connections
-_db_connection = None
+_thread_local = threading.local()
 
 
 def get_db(db_path: Optional[str] = None) -> sqlite3.Connection:
     """
-    Get or create a database connection.
+    Get or create a database connection for the current thread.
+    
+    This ensures thread-safety by creating separate connections per thread.
     
     Args:
         db_path: Path to database file. If None, uses default path.
@@ -26,28 +29,30 @@ def get_db(db_path: Optional[str] = None) -> sqlite3.Connection:
     Returns:
         sqlite3.Connection: Database connection with row factory set.
     """
-    global _db_connection
-    
-    if _db_connection is None:
+    # Check if this thread already has a connection
+    if not hasattr(_thread_local, 'connection') or _thread_local.connection is None:
         if db_path is None:
             db_path = str(DEFAULT_DB_PATH)
         
         # Ensure data directory exists
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
         
-        _db_connection = sqlite3.connect(db_path)
-        _db_connection.row_factory = sqlite3.Row
-        _db_connection.execute("PRAGMA foreign_keys = ON")
+        # Create thread-specific connection
+        _thread_local.connection = sqlite3.connect(
+            db_path,
+            check_same_thread=False  # Allow connection to be used across threads
+        )
+        _thread_local.connection.row_factory = sqlite3.Row
+        _thread_local.connection.execute("PRAGMA foreign_keys = ON")
     
-    return _db_connection
+    return _thread_local.connection
 
 
 def close_db():
-    """Close the current database connection."""
-    global _db_connection
-    
-    if _db_connection is not None:
-        _db_connection.close()
+    """Close the current thread's database connection."""
+    if hasattr(_thread_local, 'connection') and _thread_local.connection is not None:
+        _thread_local.connection.close()
+        _thread_local.connection = None
         _db_connection = None
 
 
