@@ -74,21 +74,17 @@ class ServerManager:
         app_file = self.backend_dir / 'app.py'
         
         try:
+            # Start backend with output visible
             self.backend_process = subprocess.Popen(
                 [str(venv_python), str(app_file)],
                 cwd=str(self.backend_dir),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == 'win32' else 0
             )
             
             # Wait a bit and check if process started successfully
             time.sleep(2)
             if self.backend_process.poll() is not None:
-                stderr = self.backend_process.stderr.read()
-                print(f"{Colors.FAIL}❌ Backend failed to start: {stderr}{Colors.ENDC}")
+                print(f"{Colors.FAIL}❌ Backend failed to start{Colors.ENDC}")
                 return False
             
             print(f"{Colors.OKGREEN}✅ Backend running on http://localhost:5000{Colors.ENDC}")
@@ -104,21 +100,17 @@ class ServerManager:
         npm_cmd = 'npm.cmd' if sys.platform == 'win32' else 'npm'
         
         try:
+            # Start frontend with output visible
             self.frontend_process = subprocess.Popen(
                 [npm_cmd, 'run', 'dev'],
                 cwd=str(self.frontend_dir),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == 'win32' else 0
             )
             
             # Wait for frontend to start
             time.sleep(3)
             if self.frontend_process.poll() is not None:
-                stderr = self.frontend_process.stderr.read()
-                print(f"{Colors.FAIL}❌ Frontend failed to start: {stderr}{Colors.ENDC}")
+                print(f"{Colors.FAIL}❌ Frontend failed to start{Colors.ENDC}")
                 return False
             
             print(f"{Colors.OKGREEN}✅ Frontend running on http://localhost:5173{Colors.ENDC}")
@@ -138,7 +130,8 @@ class ServerManager:
         print(f"\n{Colors.OKGREEN}{Colors.BOLD}✨ Application is running!{Colors.ENDC}")
         print(f"{Colors.OKCYAN}   Frontend: http://localhost:5173{Colors.ENDC}")
         print(f"{Colors.OKCYAN}   Backend:  http://localhost:5000{Colors.ENDC}")
-        print(f"\n{Colors.WARNING}Press Ctrl+C to stop all servers{Colors.ENDC}\n")
+        print(f"\n{Colors.WARNING}Press Ctrl+C to stop all servers{Colors.ENDC}")
+        print(f"{Colors.WARNING}Note: Server logs are visible in their respective console windows{Colors.ENDC}\n")
         print("=" * 60)
         
         try:
