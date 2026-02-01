@@ -192,7 +192,7 @@ class TestAnalysisPipeline(unittest.TestCase):
         session = create_session("Test", self.temp_dir)
         
         # Mock return values
-        mock_scan.return_value = Mock(total_processed=10)
+        mock_scan.return_value = MockScanStatistics(10)
         mock_cluster.return_value = {'total_clusters': 3, 'outliers': 1}
         mock_analyze.return_value = {
             'blur_score': 200.0,
@@ -248,7 +248,7 @@ class TestAnalysisPipeline(unittest.TestCase):
         session = create_session("Test", self.temp_dir)
         
         # Mock scan returning no photos
-        mock_scan.return_value = Mock(total_processed=0)
+        mock_scan.return_value = MockScanStatistics(0)
         
         result = self.pipeline.run_complete_analysis(session.id)
         
@@ -285,7 +285,7 @@ class TestAnalysisPipeline(unittest.TestCase):
         session = create_session("Test", self.temp_dir)
         
         # Mock scan succeeding
-        mock_scan.return_value = Mock(total_processed=10)
+        mock_scan.return_value = MockScanStatistics(10)
         
         # Mock cluster failing
         mock_cluster.side_effect = Exception("Clustering failed")
@@ -319,7 +319,7 @@ class TestAnalysisPipeline(unittest.TestCase):
         session = create_session("Test", self.temp_dir)
         
         # Mock return values
-        mock_scan.return_value = Mock(total_processed=10)
+        mock_scan.return_value = MockScanStatistics(10)
         mock_cluster.return_value = {'total_clusters': 3}
         mock_analyze.return_value = {
             'blur_score': 200.0,

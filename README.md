@@ -48,23 +48,41 @@ An intelligent photo selection application that helps review and select 200-300 
 
 ### Running the Application
 
-1. **Start Backend** (Terminal 1)
-   ```bash
-   cd backend
-   venv\Scripts\activate
-   python app.py
-   ```
-   Backend runs on http://localhost:5000
+**Option 1: One-Command Startup (Recommended)**
+```bash
+python start.py
+```
+This will:
+- ✅ Check dependencies
+- ✅ Start both backend and frontend
+- ✅ Open browser automatically
+- ✅ Handle graceful shutdown with Ctrl+C
 
-2. **Start Frontend** (Terminal 2)
-   ```bash
-   cd frontend
-   npm run dev
-   ```
-   Frontend runs on http://localhost:5173
+**Option 2: Windows Batch File**
+```bash
+start.bat
+```
+Opens two terminal windows (one for backend, one for frontend).
 
-3. **Open Browser**
-   Navigate to http://localhost:5173
+**Option 3: Quick Dev Start**
+```bash
+python dev.py
+```
+Lightweight script that opens servers in separate windows.
+
+**Option 4: Manual Start** (Two terminals)
+```bash
+# Terminal 1 - Backend
+cd backend
+venv\Scripts\activate
+python app.py
+
+# Terminal 2 - Frontend  
+cd frontend
+npm run dev
+```
+
+Then open http://localhost:5173
 
 ## Development
 
