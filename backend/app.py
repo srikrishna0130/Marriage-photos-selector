@@ -1164,6 +1164,39 @@ def get_photo_thumbnail(photo_id):
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 
+@app.route('/api/photos/<photo_id>/full', methods=['GET'])
+def get_photo_full(photo_id):
+    """Serve full-resolution photo."""
+    try:
+        photo = get_photo(photo_id)
+        
+        if photo is None:
+            return error_response(
+                'NOT_FOUND',
+                f'Photo not found: {photo_id}',
+                404
+            )
+        
+        # Check if file exists
+        if not os.path.exists(photo.file_path):
+            return error_response(
+                'NOT_FOUND',
+                f'Photo file not found: {photo.file_path}',
+                404
+            )
+        
+        return send_file(
+            photo.file_path,
+            mimetype='image/jpeg',
+            as_attachment=False,
+            max_age=3600  # Cache for 1 hour
+        )
+    
+    except Exception as e:
+        logger.error(f"Error serving full photo: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
 @app.route('/api/photos/<photo_id>/category', methods=['PUT'])
 def update_photo_category(photo_id):
     """Update photo category."""
