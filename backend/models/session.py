@@ -122,7 +122,8 @@ def create_session(
         session.updated_at.isoformat(),
         session.status.value,
         session.total_photos,
-        session.reviewed_count,`n        session.last_position,
+        session.reviewed_count,
+        session.last_position,
         json.dumps(session.settings)
     ))
     
