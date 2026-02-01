@@ -42,6 +42,7 @@ class ClusteringStatistics:
         self.total_photos = total_photos
         self.clustered_photos = clustered_photos
         self.num_clusters = num_clusters
+        self.total_clusters = num_clusters  # Alias for consistency
         self.outliers_merged = outliers_merged
         self.epsilon_minutes = epsilon_minutes
         self.min_samples = min_samples
