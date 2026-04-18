@@ -124,10 +124,10 @@ describe('SessionContext', () => {
     });
 
     await act(async () => {
-      await result.current.updatePhotoCategory('p1', 'KEEP');
+      await result.current.updatePhotoCategory('p1', 'YES');
     });
 
-    expect(result.current.photos[0].selection.category).toBe('KEEP');
+    expect(result.current.photos[0].selection.category).toBe('YES');
     expect(result.current.photos[0].selection.is_reviewed).toBe(true);
   });
 

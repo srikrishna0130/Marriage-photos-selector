@@ -3,8 +3,8 @@ import { useEffect, useCallback } from 'react';
 /**
  * useKeyboardNav - Handle keyboard navigation
  * 
- * Provides keyboard event handling for photo navigation
- * and category selection.
+ * Provides keyboard event handling for photo navigation,
+ * category selection, rotation, and other actions.
  * 
  * @param {Object} options - Configuration options
  * @param {Function} options.onLeft - Handler for ← key
@@ -13,24 +13,20 @@ import { useEffect, useCallback } from 'react';
  * @param {Function} options.onDown - Handler for ↓ key
  * @param {Function} options.onPageUp - Handler for PageUp key
  * @param {Function} options.onPageDown - Handler for PageDown key
- * @param {Function} options.onNumber - Handler for 1-9 keys, receives number as argument
  * @param {Function} options.onSpace - Handler for spacebar
  * @param {Function} options.onEscape - Handler for escape key
- * @param {Function} options.onG - Handler for 'g' key (grid toggle)
- * @param {Function} options.onC - Handler for 'c' key (cluster panel toggle)
+ * @param {Function} options.onY - Handler for 'y/Y' key (Yes)
+ * @param {Function} options.onN - Handler for 'n/N' key (No)
+ * @param {Function} options.onM - Handler for 'm/M' key (Maybe)
+ * @param {Function} options.onB - Handler for 'b/B' key (Bride)
+ * @param {Function} options.onG - Handler for 'g/G' key (Groom)
+ * @param {Function} options.onC - Handler for 'c/C' key (Common)
+ * @param {Function} options.onX - Handler for 'x/X' key (Clear)
+ * @param {Function} options.onR - Handler for 'r/R' key (Rotate)
+ * @param {Function} options.onT - Handler for 't/T' key (Toggle grid)
+ * @param {Function} options.onP - Handler for 'p/P' key (Toggle panel)
  * @param {Function} options.onQuestionMark - Handler for '?' key (help)
  * @param {boolean} options.enabled - Enable/disable keyboard handling (default true)
- * 
- * @example
- * useKeyboardNav({
- *   onLeft: () => navigateToPrevious(),
- *   onRight: () => navigateToNext(),
- *   onUp: () => navigateToPreviousCluster(),
- *   onDown: () => navigateToNextCluster(),
- *   onNumber: (num) => setCategory(num),
- *   onSpace: () => toggleFullscreen(),
- *   onEscape: () => exitFullscreen(),
- * });
  */
 export function useKeyboardNav({
   onLeft,
@@ -39,18 +35,23 @@ export function useKeyboardNav({
   onDown,
   onPageUp,
   onPageDown,
-  onNumber,
   onSpace,
   onEscape,
+  onY,
+  onN,
+  onM,
+  onB,
   onG,
   onC,
+  onX,
+  onR,
+  onT,
+  onP,
   onQuestionMark,
   enabled = true,
 }) {
   const handleKeyDown = useCallback(
     (event) => {
-      // Ignore if typing in input/textarea or if modifier keys are pressed
-      // (except Shift for '?')
       const isInputField =
         event.target?.tagName === 'INPUT' ||
         event.target?.tagName === 'TEXTAREA' ||
@@ -61,38 +62,39 @@ export function useKeyboardNav({
       }
 
       // Don't interfere with browser shortcuts (Ctrl, Alt, Meta)
-      // But allow Shift for '?' key
       if (event.ctrlKey || event.altKey || event.metaKey) {
         return;
       }
 
-      switch (event.key) {
-        case 'ArrowLeft':
+      const key = event.key.toLowerCase();
+
+      switch (key) {
+        case 'arrowleft':
           event.preventDefault();
           onLeft?.();
           break;
 
-        case 'ArrowRight':
+        case 'arrowright':
           event.preventDefault();
           onRight?.();
           break;
 
-        case 'ArrowUp':
+        case 'arrowup':
           event.preventDefault();
           onUp?.();
           break;
 
-        case 'ArrowDown':
+        case 'arrowdown':
           event.preventDefault();
           onDown?.();
           break;
 
-        case 'PageUp':
+        case 'pageup':
           event.preventDefault();
           onPageUp?.();
           break;
 
-        case 'PageDown':
+        case 'pagedown':
           event.preventDefault();
           onPageDown?.();
           break;
@@ -102,21 +104,60 @@ export function useKeyboardNav({
           onSpace?.();
           break;
 
-        case 'Escape':
+        case 'escape':
           event.preventDefault();
           onEscape?.();
           break;
 
+        case 'y':
+          event.preventDefault();
+          onY?.();
+          break;
+
+        case 'n':
+          event.preventDefault();
+          onN?.();
+          break;
+
+        case 'm':
+          event.preventDefault();
+          onM?.();
+          break;
+
+        case 'b':
+          event.preventDefault();
+          onB?.();
+          break;
+
         case 'g':
-        case 'G':
           event.preventDefault();
           onG?.();
           break;
 
         case 'c':
-        case 'C':
           event.preventDefault();
           onC?.();
+          break;
+
+        case 'x':
+        case 'delete':
+          event.preventDefault();
+          onX?.();
+          break;
+
+        case 'r':
+          event.preventDefault();
+          onR?.();
+          break;
+
+        case 't':
+          event.preventDefault();
+          onT?.();
+          break;
+
+        case 'p':
+          event.preventDefault();
+          onP?.();
           break;
 
         case '?':
@@ -125,16 +166,12 @@ export function useKeyboardNav({
           break;
 
         default:
-          // Check for number keys
-          const num = parseInt(event.key, 10);
-          if (!isNaN(num) && num >= 1 && num <= 9) {
-            event.preventDefault();
-            onNumber?.(num);
-          }
           break;
       }
     },
-    [onLeft, onRight, onUp, onDown, onPageUp, onPageDown, onNumber, onSpace, onEscape, onG, onC, onQuestionMark]
+    [onLeft, onRight, onUp, onDown, onPageUp, onPageDown,
+     onSpace, onEscape, onY, onN, onM, onB, onG, onC,
+     onX, onR, onT, onP, onQuestionMark]
   );
 
   useEffect(() => {
@@ -142,7 +179,6 @@ export function useKeyboardNav({
 
     window.addEventListener('keydown', handleKeyDown);
     
-    // Cleanup function to remove event listener
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };

@@ -14,7 +14,7 @@ describe('PhotoGrid', () => {
     {
       id: '1',
       filename: 'IMG_001.JPG',
-      selection: { category: 'KEEP' },
+      selection: { category: 'YES' },
     },
     {
       id: '2',

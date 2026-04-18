@@ -3,7 +3,7 @@ import { exportAPI } from '../services/api';
 import './ExportDialog.css';
 
 const ExportDialog = ({ sessionId, sessionName, onClose, onSuccess }) => {
-  const [selectedCategories, setSelectedCategories] = useState(['MUST_HAVE', 'GOOD', 'MAYBE']);
+  const [selectedCategories, setSelectedCategories] = useState(['YES', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON']);
   const [outputDir, setOutputDir] = useState('');
   const [useDefaultLocation, setUseDefaultLocation] = useState(true);
   const [preview, setPreview] = useState(null);
@@ -13,10 +13,12 @@ const ExportDialog = ({ sessionId, sessionName, onClose, onSuccess }) => {
   const [success, setSuccess] = useState(null);
 
   const categories = [
-    { value: 'MUST_HAVE', label: 'Must Have', color: '#22c55e' },
-    { value: 'GOOD', label: 'Good', color: '#3b82f6' },
+    { value: 'YES', label: 'Yes', color: '#22c55e' },
+    { value: 'NO', label: 'No', color: '#ef4444' },
     { value: 'MAYBE', label: 'Maybe', color: '#f59e0b' },
-    { value: 'DISCARD', label: 'Discard', color: '#ef4444' },
+    { value: 'BRIDE', label: 'Bride', color: '#ec4899' },
+    { value: 'GROOM', label: 'Groom', color: '#3b82f6' },
+    { value: 'COMMON', label: 'Common', color: '#8b5cf6' },
   ];
 
   // Load preview when categories change

@@ -18,10 +18,10 @@ describe('FilterPanel', () => {
     totalCount: 500,
     filteredCount: 500,
     categoryCounts: {
-      KEEP: 120,
+      YES: 120,
       MAYBE: 80,
-      SKIP: 150,
-      FLAG: 10,
+      NO: 150,
+      BRIDE: 10,
       UNCATEGORIZED: 140,
     },
   };
@@ -186,18 +186,18 @@ describe('FilterPanel', () => {
     const toggleBtn = screen.getByText('Filters').closest('button');
     fireEvent.click(toggleBtn);
 
-    // Toggle KEEP category
+    // Toggle YES category
     const categoryCheckboxes = screen.getAllByRole('checkbox');
-    const keepCheckbox = categoryCheckboxes.find(cb => 
-      cb.nextElementSibling?.textContent?.includes('Keep')
+    const yesCheckbox = categoryCheckboxes.find(cb => 
+      cb.nextElementSibling?.textContent?.includes('Yes')
     );
     
-    if (keepCheckbox) {
-      fireEvent.click(keepCheckbox);
+    if (yesCheckbox) {
+      fireEvent.click(yesCheckbox);
 
       expect(mockOnFiltersChange).toHaveBeenCalledWith({
         ...mockFilters,
-        categories: ['KEEP'],
+        categories: ['YES'],
       });
     }
   });
@@ -208,7 +208,7 @@ describe('FilterPanel', () => {
       onlyWithFaces: true,
       minQuality: 50,
       hideDuplicates: true,
-      categories: ['KEEP'],
+      categories: ['YES'],
     };
 
     render(
@@ -265,7 +265,7 @@ describe('FilterPanel', () => {
     const toggleBtn = screen.getByText('Filters').closest('button');
     fireEvent.click(toggleBtn);
 
-    expect(screen.getByText('120')).toBeInTheDocument(); // KEEP count
+    expect(screen.getByText('120')).toBeInTheDocument(); // YES count
     expect(screen.getByText('80')).toBeInTheDocument(); // MAYBE count
   });
 

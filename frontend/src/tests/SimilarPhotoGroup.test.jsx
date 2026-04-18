@@ -16,7 +16,7 @@ describe('SimilarPhotoGroup', () => {
       id: 1,
       filename: 'photo1.jpg',
       analysis: { quality_score: 85 },
-      selection: { category: 'KEEP' },
+      selection: { category: 'YES' },
     },
     {
       id: 2,
@@ -28,7 +28,7 @@ describe('SimilarPhotoGroup', () => {
       id: 3,
       filename: 'photo3.jpg',
       analysis: { quality_score: 65 },
-      selection: { category: 'SKIP' },
+      selection: { category: 'NO' },
     },
   ];
 
@@ -144,10 +144,10 @@ describe('SimilarPhotoGroup', () => {
     const keepBestBtn = screen.getByText(/keep best only/i);
     fireEvent.click(keepBestBtn);
 
-    // Should mark best as KEEP and others as SKIP
-    expect(mockOnCategoryChange).toHaveBeenCalledWith(1, 'KEEP');
-    expect(mockOnCategoryChange).toHaveBeenCalledWith(2, 'SKIP');
-    expect(mockOnCategoryChange).toHaveBeenCalledWith(3, 'SKIP');
+    // Should mark best as YES and others as NO
+    expect(mockOnCategoryChange).toHaveBeenCalledWith(1, 'YES');
+    expect(mockOnCategoryChange).toHaveBeenCalledWith(2, 'NO');
+    expect(mockOnCategoryChange).toHaveBeenCalledWith(3, 'NO');
   });
 
   it('should call onCategoryChange when "Skip Others" is clicked', () => {
@@ -168,9 +168,9 @@ describe('SimilarPhotoGroup', () => {
     const skipOthersBtn = screen.getByText(/skip others/i);
     fireEvent.click(skipOthersBtn);
 
-    // Should mark others as SKIP
-    expect(mockOnCategoryChange).toHaveBeenCalledWith(2, 'SKIP');
-    expect(mockOnCategoryChange).toHaveBeenCalledWith(3, 'SKIP');
+    // Should mark others as NO
+    expect(mockOnCategoryChange).toHaveBeenCalledWith(2, 'NO');
+    expect(mockOnCategoryChange).toHaveBeenCalledWith(3, 'NO');
   });
 
   it('should enter compare mode when Compare button is clicked', () => {

@@ -143,10 +143,12 @@ const FilterPanel = ({ filters = {}, onFiltersChange, stats = {} }) => {
             
             <div className="category-filters">
               {[
-                { key: 'KEEP', label: 'Keep', color: '#22c55e', emoji: '✓' },
+                { key: 'YES', label: 'Yes', color: '#22c55e', emoji: '✓' },
+                { key: 'NO', label: 'No', color: '#ef4444', emoji: '✗' },
                 { key: 'MAYBE', label: 'Maybe', color: '#f59e0b', emoji: '?' },
-                { key: 'SKIP', label: 'Skip', color: '#6b7280', emoji: '−' },
-                { key: 'FLAG', label: 'Flag', color: '#ef4444', emoji: '⚑' },
+                { key: 'BRIDE', label: 'Bride', color: '#ec4899', emoji: '👰' },
+                { key: 'GROOM', label: 'Groom', color: '#3b82f6', emoji: '🤵' },
+                { key: 'COMMON', label: 'Common', color: '#8b5cf6', emoji: '💑' },
                 { key: 'UNCATEGORIZED', label: 'Uncategorized', color: '#9ca3af', emoji: '○' }
               ].map(cat => (
                 <label key={cat.key} className="category-filter-option">

@@ -22,11 +22,11 @@ describe('ExportDialog', () => {
     total_size_bytes: 10485760,
     total_size_mb: 10.0,
     by_category: {
-      MUST_HAVE: 3,
-      GOOD: 5,
-      MAYBE: 2,
+      YES: 3,
+      MAYBE: 5,
+      BRIDE: 2,
     },
-    categories: ['MUST_HAVE', 'GOOD', 'MAYBE'],
+    categories: ['YES', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON'],
   };
 
   const mockExportResponse = {
@@ -36,9 +36,9 @@ describe('ExportDialog', () => {
       total_size_bytes: 10485760,
       total_size_mb: 10.0,
       exported_by_category: {
-        MUST_HAVE: 3,
-        GOOD: 5,
-        MAYBE: 2,
+        YES: 3,
+        MAYBE: 5,
+        BRIDE: 2,
       },
       export_path: '/path/to/export',
       duration_seconds: 2.5,
@@ -76,9 +76,11 @@ describe('ExportDialog', () => {
 
     await waitFor(() => {
       expect(exportAPI.previewExport).toHaveBeenCalledWith(mockSessionId, [
-        'MUST_HAVE',
-        'GOOD',
+        'YES',
         'MAYBE',
+        'BRIDE',
+        'GROOM',
+        'COMMON',
       ]);
     });
   });
@@ -109,10 +111,12 @@ describe('ExportDialog', () => {
       />
     );
 
-    expect(screen.getByText('Must Have')).toBeInTheDocument();
-    expect(screen.getByText('Good')).toBeInTheDocument();
+    expect(screen.getByText('Yes')).toBeInTheDocument();
+    expect(screen.getByText('No')).toBeInTheDocument();
     expect(screen.getByText('Maybe')).toBeInTheDocument();
-    expect(screen.getByText('Discard')).toBeInTheDocument();
+    expect(screen.getByText('Bride')).toBeInTheDocument();
+    expect(screen.getByText('Groom')).toBeInTheDocument();
+    expect(screen.getByText('Common')).toBeInTheDocument();
   });
 
   it('allows toggling categories', async () => {
@@ -125,18 +129,18 @@ describe('ExportDialog', () => {
       />
     );
 
-    // Find the checkbox within the Must Have label
-    const mustHaveLabel = screen.getByText('Must Have').closest('label');
-    const mustHaveCheckbox = mustHaveLabel.querySelector('input[type="checkbox"]');
-    expect(mustHaveCheckbox).toBeChecked();
+    // Find the checkbox within the Yes label
+    const yesLabel = screen.getByText('Yes').closest('label');
+    const yesCheckbox = yesLabel.querySelector('input[type="checkbox"]');
+    expect(yesCheckbox).toBeChecked();
 
-    // Uncheck MUST_HAVE
-    fireEvent.click(mustHaveCheckbox);
-    expect(mustHaveCheckbox).not.toBeChecked();
+    // Uncheck YES
+    fireEvent.click(yesCheckbox);
+    expect(yesCheckbox).not.toBeChecked();
 
     // Preview should reload with new categories
     await waitFor(() => {
-      expect(exportAPI.previewExport).toHaveBeenCalledWith(mockSessionId, ['GOOD', 'MAYBE']);
+      expect(exportAPI.previewExport).toHaveBeenCalledWith(mockSessionId, ['MAYBE', 'BRIDE', 'GROOM', 'COMMON']);
     });
   });
 
@@ -196,7 +200,7 @@ describe('ExportDialog', () => {
     await waitFor(() => {
       expect(exportAPI.exportSession).toHaveBeenCalledWith(
         mockSessionId,
-        ['MUST_HAVE', 'GOOD', 'MAYBE'],
+        ['YES', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON'],
         undefined
       );
     });
@@ -245,7 +249,7 @@ describe('ExportDialog', () => {
     await waitFor(() => {
       expect(exportAPI.exportSession).toHaveBeenCalledWith(
         mockSessionId,
-        ['MUST_HAVE', 'GOOD', 'MAYBE'],
+        ['YES', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON'],
         '/custom/path'
       );
     });
@@ -351,9 +355,9 @@ describe('ExportDialog', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('(3 photos)')).toBeInTheDocument(); // MUST_HAVE
-      expect(screen.getByText('(5 photos)')).toBeInTheDocument(); // GOOD
-      expect(screen.getByText('(2 photos)')).toBeInTheDocument(); // MAYBE
+      expect(screen.getByText('(3 photos)')).toBeInTheDocument(); // YES
+      expect(screen.getByText('(5 photos)')).toBeInTheDocument(); // MAYBE
+      expect(screen.getByText('(2 photos)')).toBeInTheDocument(); // BRIDE
     });
   });
 

@@ -35,7 +35,7 @@ describe('PhotoViewer', () => {
     filename: 'IMG_001.JPG',
     timestamp: '2026-01-15T10:30:00Z',
     folder: 'ceremony',
-    selection: { category: 'KEEP' },
+    selection: { category: 'YES' },
     analysis: {
       is_blurry: false,
       face_count: 3,
@@ -206,6 +206,10 @@ describe('PhotoViewer', () => {
     );
     
     expect(screen.getByText(/← → Navigate/)).toBeInTheDocument();
-    expect(screen.getByText(/1-4 Categorize/)).toBeInTheDocument();
+    expect(screen.getByText(/Y\/N\/M Select/)).toBeInTheDocument();
+    expect(screen.getByText(/B\/G\/C Side/)).toBeInTheDocument();
+    expect(screen.getByText(/X Clear/)).toBeInTheDocument();
+    expect(screen.getByText(/R Rotate/)).toBeInTheDocument();
+    expect(screen.getByText(/Esc Close/)).toBeInTheDocument();
   });
 });

@@ -17,6 +17,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const [showHelp, setShowHelp] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showClusterPanel, setShowClusterPanel] = useState(true);
+  const [rotation, setRotation] = useState(0);
   const containerRef = useRef(null);
   const { 
     currentSession, 
@@ -48,6 +49,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
   useEffect(() => {
     setImageError(false);
+    setRotation(0);
   }, [photo]);
 
   // Handle fullscreen changes
@@ -60,18 +62,23 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  // Category mapping for number keys
-  const categoryMap = {
-    1: 'KEEP',
-    2: 'MAYBE',
-    3: 'SKIP',
-    4: 'FLAG',
+  // Toggle category: set it, or clear if already set
+  const toggleCategory = (category) => {
+    if (!photo) return;
+    if (photo.selection?.category === category) {
+      onCategoryChange(photo.id, null);
+    } else {
+      onCategoryChange(photo.id, category);
+    }
   };
 
-  const handleCategoryByNumber = (num) => {
-    const category = categoryMap[num];
-    if (category && photo) {
-      onCategoryChange(photo.id, category);
+  const handleRotate = () => {
+    setRotation((prev) => (prev + 90) % 360);
+  };
+
+  const handleClear = () => {
+    if (photo) {
+      onCategoryChange(photo.id, null);
     }
   };
 
@@ -117,10 +124,17 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     onDown: () => nextCluster(),
     onPageUp: () => prevCluster(),
     onPageDown: () => nextCluster(),
-    onNumber: handleCategoryByNumber,
+    onY: () => toggleCategory('YES'),
+    onN: () => toggleCategory('NO'),
+    onM: () => toggleCategory('MAYBE'),
+    onB: () => toggleCategory('BRIDE'),
+    onG: () => toggleCategory('GROOM'),
+    onC: () => toggleCategory('COMMON'),
+    onX: handleClear,
+    onR: handleRotate,
+    onP: () => setShowClusterPanel(!showClusterPanel),
     onSpace: toggleFullscreen,
     onEscape: exitFullscreen,
-    onC: () => setShowClusterPanel(!showClusterPanel),
     onQuestionMark: () => setShowHelp(!showHelp),
     enabled: true,
   });
@@ -211,7 +225,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           <button
             className="btn-toggle"
             onClick={() => setShowClusterPanel(!showClusterPanel)}
-            title="Toggle cluster panel (C)"
+            title="Toggle cluster panel (P)"
           >
             🗂️ {showClusterPanel ? 'Hide' : 'Show'} Clusters
           </button>
@@ -270,6 +284,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
               alt={photo.filename}
               onError={() => setImageError(true)}
               className="photo-image"
+              style={{ transform: rotation ? `rotate(${rotation}deg)` : undefined }}
             />
           )}
         </div>
@@ -312,11 +327,12 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
         {!isFullscreen && (
           <div className="keyboard-hints">
+            <span>Y/N/M Select</span>
+            <span>B/G/C Side</span>
+            <span>X Clear</span>
+            <span>R Rotate</span>
             <span>← → Navigate</span>
-            <span>↑↓ Clusters</span>
-            <span>1-4 Categorize</span>
-            <span>C Clusters</span>
-            <span>Space Fullscreen</span>
+            <span>Esc Close</span>
             <span>? Help</span>
           </div>
         )}
@@ -337,6 +353,50 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
             </div>
             <div className="help-content">
               <div className="help-section">
+                <h4>Selection (toggle on/off)</h4>
+                <div className="help-item">
+                  <kbd>Y</kbd>
+                  <span>Yes — keep this photo</span>
+                </div>
+                <div className="help-item">
+                  <kbd>N</kbd>
+                  <span>No — skip this photo</span>
+                </div>
+                <div className="help-item">
+                  <kbd>M</kbd>
+                  <span>Maybe — decide later</span>
+                </div>
+              </div>
+
+              <div className="help-section">
+                <h4>Side (toggle on/off)</h4>
+                <div className="help-item">
+                  <kbd>B</kbd>
+                  <span>Bride side</span>
+                </div>
+                <div className="help-item">
+                  <kbd>G</kbd>
+                  <span>Groom side</span>
+                </div>
+                <div className="help-item">
+                  <kbd>C</kbd>
+                  <span>Common (both sides)</span>
+                </div>
+              </div>
+
+              <div className="help-section">
+                <h4>Actions</h4>
+                <div className="help-item">
+                  <kbd>X</kbd>
+                  <span>Clear selection</span>
+                </div>
+                <div className="help-item">
+                  <kbd>R</kbd>
+                  <span>Rotate image 90°</span>
+                </div>
+              </div>
+              
+              <div className="help-section">
                 <h4>Navigation</h4>
                 <div className="help-item">
                   <kbd>←</kbd> <kbd>→</kbd>
@@ -353,29 +413,9 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
               </div>
               
               <div className="help-section">
-                <h4>Categorization</h4>
-                <div className="help-item">
-                  <kbd>1</kbd>
-                  <span>Keep (Must have)</span>
-                </div>
-                <div className="help-item">
-                  <kbd>2</kbd>
-                  <span>Maybe (Good)</span>
-                </div>
-                <div className="help-item">
-                  <kbd>3</kbd>
-                  <span>Skip</span>
-                </div>
-                <div className="help-item">
-                  <kbd>4</kbd>
-                  <span>Flag</span>
-                </div>
-              </div>
-              
-              <div className="help-section">
                 <h4>View Controls</h4>
                 <div className="help-item">
-                  <kbd>C</kbd>
+                  <kbd>P</kbd>
                   <span>Toggle cluster panel</span>
                 </div>
                 <div className="help-item">

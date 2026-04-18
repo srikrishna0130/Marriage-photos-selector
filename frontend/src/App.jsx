@@ -69,54 +69,23 @@ function AppContent() {
     }
   };
 
-  // Keyboard shortcuts
+  // Grid toggle shortcut (T key) — other shortcuts handled in PhotoViewer
   useEffect(() => {
     if (!currentSession) return;
 
     const handleKeyDown = (e) => {
-      // Ignore if typing in input field
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
         return;
       }
-
-      switch (e.key) {
-        case 'ArrowLeft':
-          e.preventDefault();
-          prevPhoto();
-          break;
-        case 'ArrowRight':
-          e.preventDefault();
-          nextPhoto();
-          break;
-        case '1':
-          e.preventDefault();
-          if (currentPhoto) handleCategoryChange(currentPhoto.id, 'KEEP');
-          break;
-        case '2':
-          e.preventDefault();
-          if (currentPhoto) handleCategoryChange(currentPhoto.id, 'MAYBE');
-          break;
-        case '3':
-          e.preventDefault();
-          if (currentPhoto) handleCategoryChange(currentPhoto.id, 'SKIP');
-          break;
-        case '4':
-          e.preventDefault();
-          if (currentPhoto) handleCategoryChange(currentPhoto.id, 'FLAG');
-          break;
-        case 'g':
-        case 'G':
-          e.preventDefault();
-          setShowGrid(!showGrid);
-          break;
-        default:
-          break;
+      if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        setShowGrid(!showGrid);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSession, currentPhoto, showGrid, nextPhoto, prevPhoto, handleCategoryChange]);
+  }, [currentSession, showGrid]);
 
   if (loading) {
     return (
@@ -165,7 +134,7 @@ function AppContent() {
       <button
         className="toggle-grid-btn"
         onClick={() => setShowGrid(!showGrid)}
-        title="Toggle photo grid (G)"
+        title="Toggle photo grid (T)"
       >
         {showGrid ? '⊟ Hide Grid' : '⊞ Show Grid'}
       </button>

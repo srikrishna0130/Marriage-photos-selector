@@ -78,28 +78,94 @@ describe('useKeyboardNav', () => {
     });
   });
 
-  describe('Number key handling', () => {
-    it('calls onNumber with correct number for 1-9', () => {
-      const onNumber = vi.fn();
-      renderHook(() => useKeyboardNav({ onNumber }));
+  describe('Category key handling', () => {
+    it('calls onY when y or Y pressed', () => {
+      const onY = vi.fn();
+      renderHook(() => useKeyboardNav({ onY }));
 
-      for (let i = 1; i <= 9; i++) {
-        fireKeyDown(i.toString());
-      }
+      fireKeyDown('y');
+      fireKeyDown('Y');
 
-      expect(onNumber).toHaveBeenCalledTimes(9);
-      expect(onNumber).toHaveBeenNthCalledWith(1, 1);
-      expect(onNumber).toHaveBeenNthCalledWith(2, 2);
-      expect(onNumber).toHaveBeenNthCalledWith(3, 3);
-      expect(onNumber).toHaveBeenNthCalledWith(9, 9);
+      expect(onY).toHaveBeenCalledTimes(2);
     });
 
-    it('does not call onNumber for 0', () => {
-      const onNumber = vi.fn();
-      renderHook(() => useKeyboardNav({ onNumber }));
+    it('calls onN when n or N pressed', () => {
+      const onN = vi.fn();
+      renderHook(() => useKeyboardNav({ onN }));
 
-      fireKeyDown('0');
-      expect(onNumber).not.toHaveBeenCalled();
+      fireKeyDown('n');
+      fireKeyDown('N');
+
+      expect(onN).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onM when m or M pressed', () => {
+      const onM = vi.fn();
+      renderHook(() => useKeyboardNav({ onM }));
+
+      fireKeyDown('m');
+      fireKeyDown('M');
+
+      expect(onM).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onB when b or B pressed', () => {
+      const onB = vi.fn();
+      renderHook(() => useKeyboardNav({ onB }));
+
+      fireKeyDown('b');
+      fireKeyDown('B');
+
+      expect(onB).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onG when g or G pressed', () => {
+      const onG = vi.fn();
+      renderHook(() => useKeyboardNav({ onG }));
+
+      fireKeyDown('g');
+      fireKeyDown('G');
+
+      expect(onG).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onC when c or C pressed', () => {
+      const onC = vi.fn();
+      renderHook(() => useKeyboardNav({ onC }));
+
+      fireKeyDown('c');
+      fireKeyDown('C');
+
+      expect(onC).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onX when x or X pressed', () => {
+      const onX = vi.fn();
+      renderHook(() => useKeyboardNav({ onX }));
+
+      fireKeyDown('x');
+      fireKeyDown('X');
+
+      expect(onX).toHaveBeenCalledTimes(2);
+    });
+
+    it('calls onX when Delete pressed', () => {
+      const onX = vi.fn();
+      renderHook(() => useKeyboardNav({ onX }));
+
+      fireKeyDown('Delete');
+
+      expect(onX).toHaveBeenCalledTimes(1);
+    });
+
+    it('calls onR when r or R pressed', () => {
+      const onR = vi.fn();
+      renderHook(() => useKeyboardNav({ onR }));
+
+      fireKeyDown('r');
+      fireKeyDown('R');
+
+      expect(onR).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -145,28 +211,28 @@ describe('useKeyboardNav', () => {
   describe('Input field handling', () => {
     it('ignores keys when typing in input field', () => {
       const onLeft = vi.fn();
-      const onNumber = vi.fn();
-      renderHook(() => useKeyboardNav({ onLeft, onNumber }));
+      const onY = vi.fn();
+      renderHook(() => useKeyboardNav({ onLeft, onY }));
 
       const input = document.createElement('input');
       fireKeyDown('ArrowLeft', { target: input });
-      fireKeyDown('1', { target: input });
+      fireKeyDown('y', { target: input });
 
       expect(onLeft).not.toHaveBeenCalled();
-      expect(onNumber).not.toHaveBeenCalled();
+      expect(onY).not.toHaveBeenCalled();
     });
 
     it('ignores keys when typing in textarea', () => {
       const onLeft = vi.fn();
-      const onNumber = vi.fn();
-      renderHook(() => useKeyboardNav({ onLeft, onNumber }));
+      const onY = vi.fn();
+      renderHook(() => useKeyboardNav({ onLeft, onY }));
 
       const textarea = document.createElement('textarea');
       fireKeyDown('ArrowLeft', { target: textarea });
-      fireKeyDown('1', { target: textarea });
+      fireKeyDown('y', { target: textarea });
 
       expect(onLeft).not.toHaveBeenCalled();
-      expect(onNumber).not.toHaveBeenCalled();
+      expect(onY).not.toHaveBeenCalled();
     });
 
     it('ignores keys in contentEditable elements', () => {
@@ -257,10 +323,16 @@ describe('useKeyboardNav', () => {
         onRight: vi.fn(),
         onUp: vi.fn(),
         onDown: vi.fn(),
-        onNumber: vi.fn(),
+        onY: vi.fn(),
+        onN: vi.fn(),
+        onM: vi.fn(),
+        onB: vi.fn(),
+        onG: vi.fn(),
+        onC: vi.fn(),
+        onX: vi.fn(),
+        onR: vi.fn(),
         onSpace: vi.fn(),
         onEscape: vi.fn(),
-        onG: vi.fn(),
         onQuestionMark: vi.fn(),
       };
 
@@ -270,20 +342,32 @@ describe('useKeyboardNav', () => {
       fireKeyDown('ArrowRight');
       fireKeyDown('ArrowUp');
       fireKeyDown('ArrowDown');
-      fireKeyDown('1');
+      fireKeyDown('y');
+      fireKeyDown('n');
+      fireKeyDown('m');
+      fireKeyDown('b');
+      fireKeyDown('g');
+      fireKeyDown('c');
+      fireKeyDown('x');
+      fireKeyDown('r');
       fireKeyDown(' ');
       fireKeyDown('Escape');
-      fireKeyDown('g');
       fireKeyDown('?');
 
       expect(handlers.onLeft).toHaveBeenCalledTimes(1);
       expect(handlers.onRight).toHaveBeenCalledTimes(1);
       expect(handlers.onUp).toHaveBeenCalledTimes(1);
       expect(handlers.onDown).toHaveBeenCalledTimes(1);
-      expect(handlers.onNumber).toHaveBeenCalledTimes(1);
+      expect(handlers.onY).toHaveBeenCalledTimes(1);
+      expect(handlers.onN).toHaveBeenCalledTimes(1);
+      expect(handlers.onM).toHaveBeenCalledTimes(1);
+      expect(handlers.onB).toHaveBeenCalledTimes(1);
+      expect(handlers.onG).toHaveBeenCalledTimes(1);
+      expect(handlers.onC).toHaveBeenCalledTimes(1);
+      expect(handlers.onX).toHaveBeenCalledTimes(1);
+      expect(handlers.onR).toHaveBeenCalledTimes(1);
       expect(handlers.onSpace).toHaveBeenCalledTimes(1);
       expect(handlers.onEscape).toHaveBeenCalledTimes(1);
-      expect(handlers.onG).toHaveBeenCalledTimes(1);
       expect(handlers.onQuestionMark).toHaveBeenCalledTimes(1);
     });
   });
@@ -296,10 +380,10 @@ describe('useKeyboardNav', () => {
       expect(event.preventDefault).toHaveBeenCalled();
     });
 
-    it('prevents default for number keys', () => {
-      renderHook(() => useKeyboardNav({ onNumber: vi.fn() }));
+    it('prevents default for category keys', () => {
+      renderHook(() => useKeyboardNav({ onY: vi.fn() }));
 
-      const event = fireKeyDown('1');
+      const event = fireKeyDown('y');
       expect(event.preventDefault).toHaveBeenCalled();
     });
 

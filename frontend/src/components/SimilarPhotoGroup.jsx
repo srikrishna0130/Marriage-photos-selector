@@ -42,10 +42,10 @@ const SimilarPhotoGroup = ({
 
   const handleSelectBest = () => {
     if (bestPhoto && onCategoryChange) {
-      onCategoryChange(bestPhoto.id, 'KEEP');
-      // Mark others as SKIP
+      onCategoryChange(bestPhoto.id, 'YES');
+      // Mark others as NO
       sortedPhotos.slice(1).forEach(photo => {
-        onCategoryChange(photo.id, 'SKIP');
+        onCategoryChange(photo.id, 'NO');
       });
     }
   };
@@ -54,7 +54,7 @@ const SimilarPhotoGroup = ({
     if (onCategoryChange) {
       sortedPhotos.forEach((photo, idx) => {
         if (idx > 0) {
-          onCategoryChange(photo.id, 'SKIP');
+          onCategoryChange(photo.id, 'NO');
         }
       });
     }
@@ -83,10 +83,12 @@ const SimilarPhotoGroup = ({
 
   const getCategoryBadge = (category) => {
     const badges = {
-      KEEP: { label: '✓', color: '#22c55e' },
+      YES: { label: '✓', color: '#22c55e' },
+      NO: { label: '✗', color: '#ef4444' },
       MAYBE: { label: '?', color: '#f59e0b' },
-      SKIP: { label: '−', color: '#6b7280' },
-      FLAG: { label: '⚑', color: '#ef4444' },
+      BRIDE: { label: '👰', color: '#ec4899' },
+      GROOM: { label: '🤵', color: '#3b82f6' },
+      COMMON: { label: '💑', color: '#8b5cf6' },
     };
     return badges[category] || null;
   };
@@ -175,14 +177,14 @@ const SimilarPhotoGroup = ({
             <button 
               className="btn-action btn-primary"
               onClick={handleSelectBest}
-              title="Mark best photo as KEEP and others as SKIP"
+              title="Mark best photo as YES and others as NO"
             >
               ✓ Keep Best Only
             </button>
             <button 
               className="btn-action btn-secondary"
               onClick={handleDiscardOthers}
-              title="Mark all except best as SKIP"
+              title="Mark all except best as NO"
             >
               − Skip Others
             </button>

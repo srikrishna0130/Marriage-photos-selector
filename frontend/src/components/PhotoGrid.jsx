@@ -13,10 +13,12 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
 
   const getCategoryBadge = (category) => {
     const badges = {
-      KEEP: { label: 'Keep', color: '#22c55e', emoji: '✓' },
+      YES: { label: 'Yes', color: '#22c55e', emoji: '✓' },
+      NO: { label: 'No', color: '#ef4444', emoji: '✗' },
       MAYBE: { label: 'Maybe', color: '#f59e0b', emoji: '?' },
-      SKIP: { label: 'Skip', color: '#6b7280', emoji: '−' },
-      FLAG: { label: 'Flag', color: '#ef4444', emoji: '⚑' },
+      BRIDE: { label: 'Bride', color: '#ec4899', emoji: '👰' },
+      GROOM: { label: 'Groom', color: '#3b82f6', emoji: '🤵' },
+      COMMON: { label: 'Common', color: '#8b5cf6', emoji: '💑' },
     };
     return badges[category] || null;
   };

@@ -1223,7 +1223,8 @@ def update_photo_category(photo_id):
         notes = data.get('notes')
         
         # Validate category
-        valid_categories = ['MUST_HAVE', 'GOOD', 'MAYBE', 'DISCARD', None]
+        valid_categories = ['YES', 'NO', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON',
+                            'MUST_HAVE', 'GOOD', 'DISCARD', None]
         if category not in valid_categories:
             return error_response(
                 'VALIDATION_ERROR',
@@ -1490,10 +1491,11 @@ def preview_export(session_id):
             )
         
         data = request.get_json() or {}
-        categories = data.get('categories', ['MUST_HAVE', 'GOOD', 'MAYBE'])
+        categories = data.get('categories', ['YES', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON'])
         
         # Validate categories
-        valid_categories = ['MUST_HAVE', 'GOOD', 'MAYBE', 'DISCARD']
+        valid_categories = ['YES', 'NO', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON',
+                            'MUST_HAVE', 'GOOD', 'DISCARD']
         for category in categories:
             if category not in valid_categories:
                 return error_response(

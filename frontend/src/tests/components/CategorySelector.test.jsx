@@ -6,20 +6,22 @@ describe('CategorySelector', () => {
   it('renders all category buttons', () => {
     render(<CategorySelector currentCategory={null} onChange={vi.fn()} />);
     
-    expect(screen.getByText('Keep')).toBeInTheDocument();
+    expect(screen.getByText('Yes')).toBeInTheDocument();
+    expect(screen.getByText('No')).toBeInTheDocument();
     expect(screen.getByText('Maybe')).toBeInTheDocument();
-    expect(screen.getByText('Skip')).toBeInTheDocument();
-    expect(screen.getByText('Flag')).toBeInTheDocument();
+    expect(screen.getByText('Bride')).toBeInTheDocument();
+    expect(screen.getByText('Groom')).toBeInTheDocument();
+    expect(screen.getByText('Common')).toBeInTheDocument();
   });
 
   it('highlights selected category', () => {
-    render(<CategorySelector currentCategory="KEEP" onChange={vi.fn()} />);
+    render(<CategorySelector currentCategory="YES" onChange={vi.fn()} />);
     
-    const keepButton = screen.getByText('Keep').closest('button');
-    expect(keepButton).toHaveClass('selected');
+    const yesButton = screen.getByText('Yes').closest('button');
+    expect(yesButton).toHaveClass('selected');
   });
 
-  it('calls onChange when category is clicked', () => {
+  it('calls onChange with category when clicked', () => {
     const onChange = vi.fn();
     render(<CategorySelector currentCategory={null} onChange={onChange} />);
     
@@ -27,6 +29,16 @@ describe('CategorySelector', () => {
     fireEvent.click(maybeButton);
     
     expect(onChange).toHaveBeenCalledWith('MAYBE');
+  });
+
+  it('calls onChange with null to deselect when same category clicked', () => {
+    const onChange = vi.fn();
+    render(<CategorySelector currentCategory="YES" onChange={onChange} />);
+    
+    const yesButton = screen.getByText('Yes').closest('button');
+    fireEvent.click(yesButton);
+    
+    expect(onChange).toHaveBeenCalledWith(null);
   });
 
   it('disables buttons when disabled prop is true', () => {
@@ -41,9 +53,11 @@ describe('CategorySelector', () => {
   it('displays keyboard shortcuts', () => {
     render(<CategorySelector currentCategory={null} onChange={vi.fn()} />);
     
-    expect(screen.getByText('1')).toBeInTheDocument();
-    expect(screen.getByText('2')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('Y')).toBeInTheDocument();
+    expect(screen.getByText('N')).toBeInTheDocument();
+    expect(screen.getByText('M')).toBeInTheDocument();
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(screen.getByText('G')).toBeInTheDocument();
+    expect(screen.getByText('C')).toBeInTheDocument();
   });
 });
