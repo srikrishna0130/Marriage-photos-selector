@@ -107,6 +107,7 @@ def init_db(db_path: Optional[str] = None, force: bool = False):
             session_id      TEXT NOT NULL,
             photo_id        TEXT NOT NULL,
             category        TEXT,
+            side            TEXT,
             reviewed_at     DATETIME,
             notes           TEXT,
             FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
@@ -118,7 +119,10 @@ def init_db(db_path: Optional[str] = None, force: bool = False):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_selections_session  ON photo_selections(session_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_selections_category ON photo_selections(category)")
 
+    # `side` is added by _migrate_schema on legacy DBs, so its index must
+    # be created *after* the migration runs.
     _migrate_schema(conn)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_selections_side     ON photo_selections(side)")
     conn.commit()
 
 
@@ -130,6 +134,24 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     cols = {row[1] for row in cursor.fetchall()}
     if 'last_position' not in cols:
         cursor.execute("ALTER TABLE sessions ADD COLUMN last_position INTEGER DEFAULT 0")
+
+    # photo_selections.side was added when we split a single category into
+    # two independent tags (decision = YES/NO/MAYBE, side = BRIDE/GROOM/COMMON).
+    # Older rows might have a side value sitting in `category`; move it.
+    cursor.execute("PRAGMA table_info(photo_selections)")
+    sel_cols = {row[1] for row in cursor.fetchall()}
+    if 'side' not in sel_cols:
+        cursor.execute("ALTER TABLE photo_selections ADD COLUMN side TEXT")
+        cursor.execute(
+            """
+            UPDATE photo_selections
+            SET side = category, category = NULL
+            WHERE category IN ('BRIDE', 'GROOM', 'COMMON')
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_selections_side ON photo_selections(side)"
+        )
 
 
 def get_db_stats(db_path: Optional[str] = None) -> dict:

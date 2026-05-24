@@ -46,7 +46,12 @@ logger.info("Database initialized")
 
 thumbnail_generator = ThumbnailGenerator()
 
-VALID_CATEGORIES = {'YES', 'NO', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON'}
+VALID_DECISIONS = {'YES', 'NO', 'MAYBE'}
+VALID_SIDES = {'BRIDE', 'GROOM', 'COMMON'}
+# Legacy: ``category`` originally meant either thing. Tag-file imports may
+# still send any of the six values via a single ``category`` field; we
+# route side-values into ``side`` when that happens.
+LEGACY_CATEGORIES = VALID_DECISIONS | VALID_SIDES
 
 
 @app.teardown_appcontext
@@ -285,7 +290,7 @@ def get_session_photos(session_id):
         cursor = conn.cursor()
 
         query = """
-            SELECT p.*, ps.category, ps.reviewed_at
+            SELECT p.*, ps.category, ps.side, ps.reviewed_at
             FROM photos p
             LEFT JOIN photo_selections ps ON p.id = ps.photo_id
             WHERE p.session_id = ?
@@ -300,8 +305,18 @@ def get_session_photos(session_id):
                 params.append(folder)
 
         if category and category != 'all':
-            query += " AND ps.category = ?"
-            params.append(category)
+            # `category` filter still accepts a side value for convenience
+            # so callers can search by either tag dimension. `UNTAGGED`
+            # selects photos with no decision *and* no side — matching the
+            # `is_reviewed` definition used by /folders.
+            if category == 'UNTAGGED':
+                query += " AND ps.category IS NULL AND ps.side IS NULL"
+            elif category in VALID_SIDES:
+                query += " AND ps.side = ?"
+                params.append(category)
+            else:
+                query += " AND ps.category = ?"
+                params.append(category)
 
         count_query = f"SELECT COUNT(*) FROM ({query}) AS filtered"
         cursor.execute(count_query, params)
@@ -321,7 +336,8 @@ def get_session_photos(session_id):
                 'thumbnail_url': f"/api/photos/{row['id']}/thumbnail",
                 'selection': {
                     'category': row['category'],
-                    'is_reviewed': row['category'] is not None,
+                    'side': row['side'],
+                    'is_reviewed': row['category'] is not None or row['side'] is not None,
                     'reviewed_at': row['reviewed_at'],
                 },
             })
@@ -355,13 +371,13 @@ def get_session_folders(session_id):
             SELECT
                 COALESCE(NULLIF(p.folder, ''), '__ROOT__') AS folder_key,
                 COUNT(*) AS total,
-                SUM(CASE WHEN ps.category IS NOT NULL THEN 1 ELSE 0 END) AS reviewed,
+                SUM(CASE WHEN ps.category IS NOT NULL OR ps.side IS NOT NULL THEN 1 ELSE 0 END) AS reviewed,
                 SUM(CASE WHEN ps.category = 'YES'    THEN 1 ELSE 0 END) AS yes_count,
                 SUM(CASE WHEN ps.category = 'NO'     THEN 1 ELSE 0 END) AS no_count,
                 SUM(CASE WHEN ps.category = 'MAYBE'  THEN 1 ELSE 0 END) AS maybe_count,
-                SUM(CASE WHEN ps.category = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
-                SUM(CASE WHEN ps.category = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
-                SUM(CASE WHEN ps.category = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
+                SUM(CASE WHEN ps.side     = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
+                SUM(CASE WHEN ps.side     = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
+                SUM(CASE WHEN ps.side     = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
                 MIN(p.timestamp) AS first_taken,
                 MAX(p.timestamp) AS last_taken
             FROM photos p
@@ -450,28 +466,76 @@ def get_photo_full(photo_id):
 
 @app.route('/api/photos/<photo_id>/category', methods=['PUT'])
 def update_photo_category(photo_id):
-    """Tag a photo with a category (or pass null/empty to clear)."""
+    """Set/clear the photo's tags.
+
+    Body accepts the two tag dimensions independently:
+        {"category": "YES" | "NO" | "MAYBE" | null}     – decision
+        {"side":     "BRIDE" | "GROOM" | "COMMON" | null}
+
+    Either or both may be present. A value of ``null`` (or omitted "_set"
+    sentinel) clears that dimension. If both end up null, the
+    photo_selections row is deleted.
+
+    Business rule: a decision can only be set when a side is also present
+    (either already on the row or supplied in the same request).
+    """
     try:
         photo = get_photo(photo_id)
         if photo is None:
             return error_response('NOT_FOUND', f'Photo not found: {photo_id}', 404)
 
         data = request.get_json() or {}
-        if 'category' not in data:
-            return error_response('VALIDATION_ERROR', 'Missing required field: category', 400)
 
-        category = data['category']
-        if category in ('', None):
-            category = None
-        elif category not in VALID_CATEGORIES:
-            return error_response('VALIDATION_ERROR', f'Invalid category: {category}', 400)
+        # Sentinel so we can tell "omitted" from "explicit null".
+        omitted = object()
+        new_category = data.get('category', omitted)
+        new_side = data.get('side', omitted)
+
+        if new_category is omitted and new_side is omitted:
+            return error_response(
+                'VALIDATION_ERROR',
+                "Provide at least one of 'category' or 'side'.",
+                400,
+            )
+
+        if new_category is not omitted and new_category not in (None, '') and new_category not in VALID_DECISIONS:
+            return error_response('VALIDATION_ERROR', f'Invalid category: {new_category}', 400)
+        if new_side is not omitted and new_side not in (None, '') and new_side not in VALID_SIDES:
+            return error_response('VALIDATION_ERROR', f'Invalid side: {new_side}', 400)
 
         notes = data.get('notes')
+
+        # Load existing row so partial updates merge cleanly.
         conn = get_db()
         cursor = conn.cursor()
-        reviewed_at = datetime.now().isoformat() if category else None
+        cursor.execute(
+            "SELECT category, side, notes FROM photo_selections WHERE session_id = ? AND photo_id = ?",
+            (photo.session_id, photo_id),
+        )
+        existing = cursor.fetchone()
+        current_category = existing['category'] if existing else None
+        current_side = existing['side'] if existing else None
+        current_notes = existing['notes'] if existing else None
 
-        if category is None:
+        final_category = (
+            (new_category or None) if new_category is not omitted else current_category
+        )
+        final_side = (
+            (new_side or None) if new_side is not omitted else current_side
+        )
+        final_notes = notes if notes is not None else current_notes
+
+        # Enforce: decision requires a side.
+        if final_category is not None and final_side is None:
+            return error_response(
+                'VALIDATION_ERROR',
+                'Pick a side (Bride / Groom / Common) before setting a decision.',
+                400,
+            )
+
+        reviewed_at = datetime.now().isoformat() if (final_category or final_side) else None
+
+        if final_category is None and final_side is None:
             cursor.execute(
                 "DELETE FROM photo_selections WHERE session_id = ? AND photo_id = ?",
                 (photo.session_id, photo_id),
@@ -479,19 +543,28 @@ def update_photo_category(photo_id):
         else:
             cursor.execute(
                 """
-                INSERT INTO photo_selections (id, session_id, photo_id, category, reviewed_at, notes)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO photo_selections (id, session_id, photo_id, category, side, reviewed_at, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id, photo_id) DO UPDATE SET
                     category = excluded.category,
+                    side = excluded.side,
                     reviewed_at = excluded.reviewed_at,
                     notes = excluded.notes
                 """,
-                (str(uuid.uuid4()), photo.session_id, photo_id, category, reviewed_at, notes),
+                (
+                    str(uuid.uuid4()),
+                    photo.session_id,
+                    photo_id,
+                    final_category,
+                    final_side,
+                    reviewed_at,
+                    final_notes,
+                ),
             )
         conn.commit()
 
         cursor.execute(
-            "SELECT COUNT(*) FROM photo_selections WHERE session_id = ? AND category IS NOT NULL",
+            "SELECT COUNT(*) FROM photo_selections WHERE session_id = ?",
             (photo.session_id,),
         )
         reviewed_count = cursor.fetchone()[0]
@@ -499,7 +572,8 @@ def update_photo_category(photo_id):
 
         return success_response({
             'photo_id': photo_id,
-            'category': category,
+            'category': final_category,
+            'side': final_side,
             'reviewed_at': reviewed_at,
         })
     except Exception as e:
@@ -521,12 +595,11 @@ def _fetch_session_tags(session_id: str):
     cursor = conn.cursor()
     cursor.execute(
         """
-        SELECT p.folder, p.filename, ps.category, ps.reviewed_at
+        SELECT p.folder, p.filename, ps.category, ps.side, ps.reviewed_at
         FROM photos p
         INNER JOIN photo_selections ps ON ps.photo_id = p.id
         WHERE p.session_id = ?
-          AND ps.category IS NOT NULL
-          AND ps.category != ''
+          AND (ps.category IS NOT NULL OR ps.side IS NOT NULL)
         ORDER BY p.folder, p.filename
         """,
         (session_id,),
@@ -559,9 +632,14 @@ def export_session_tags(session_id):
         if fmt == 'csv':
             buf = io.StringIO()
             writer = csv.writer(buf)
-            writer.writerow(['folder', 'filename', 'category'])
+            writer.writerow(['folder', 'filename', 'side', 'category'])
             for row in rows:
-                writer.writerow([row['folder'] or '', row['filename'], row['category']])
+                writer.writerow([
+                    row['folder'] or '',
+                    row['filename'],
+                    row['side'] or '',
+                    row['category'] or '',
+                ])
             return Response(
                 buf.getvalue(),
                 mimetype='text/csv; charset=utf-8',
@@ -572,7 +650,7 @@ def export_session_tags(session_id):
             )
 
         payload = {
-            'schema': 'wedding-photo-selector.tags.v1',
+            'schema': 'wedding-photo-selector.tags.v2',
             'session': {
                 'id': session.id,
                 'name': session.name,
@@ -584,6 +662,7 @@ def export_session_tags(session_id):
                 {
                     'folder': row['folder'] or '',
                     'filename': row['filename'],
+                    'side': row['side'],
                     'category': row['category'],
                     'reviewed_at': row['reviewed_at'],
                 }
@@ -624,20 +703,23 @@ def _parse_tag_rows(raw: bytes, filename: str):
                 'folder': (entry.get('folder') or '').strip(),
                 'filename': (entry.get('filename') or '').strip(),
                 'category': (entry.get('category') or '').strip().upper(),
+                'side': (entry.get('side') or '').strip().upper(),
             })
     else:
         reader = csv.DictReader(io.StringIO(text))
         if reader.fieldnames is None:
             raise ValueError("CSV file is empty or missing a header row.")
         normalized = {f.lower().strip(): f for f in reader.fieldnames}
-        for col in ('filename', 'category'):
-            if col not in normalized:
-                raise ValueError(f"CSV is missing required column: {col}")
+        if 'filename' not in normalized:
+            raise ValueError("CSV is missing required column: filename")
+        if 'category' not in normalized and 'side' not in normalized:
+            raise ValueError("CSV must have a 'category' or 'side' column (or both).")
         for entry in reader:
             rows.append({
                 'folder': (entry.get(normalized.get('folder', 'folder'), '') or '').strip(),
                 'filename': (entry.get(normalized['filename'], '') or '').strip(),
-                'category': (entry.get(normalized['category'], '') or '').strip().upper(),
+                'category': (entry.get(normalized.get('category', 'category'), '') or '').strip().upper(),
+                'side': (entry.get(normalized.get('side', 'side'), '') or '').strip().upper(),
             })
     return rows
 
@@ -680,6 +762,7 @@ def import_session_tags(session_id):
                     'folder': (entry.get('folder') or '').strip(),
                     'filename': (entry.get('filename') or '').strip(),
                     'category': (entry.get('category') or '').strip().upper(),
+                    'side': (entry.get('side') or '').strip().upper(),
                 }
                 for entry in tag_list
                 if isinstance(entry, dict)
@@ -708,9 +791,26 @@ def import_session_tags(session_id):
                 invalid.append({'reason': 'missing filename', 'row': row})
                 continue
 
-            category = row['category'] or None
-            if category and category not in VALID_CATEGORIES:
-                invalid.append({'reason': f"unknown category '{category}'", 'row': row})
+            raw_cat = row['category'] or None
+            raw_side = row['side'] or None
+
+            # Backward-compat: a v1 export only had a single ``category`` column.
+            # If a side value showed up there, route it to ``side``.
+            if raw_cat in VALID_SIDES and not raw_side:
+                raw_side = raw_cat
+                raw_cat = None
+
+            if raw_cat is not None and raw_cat not in VALID_DECISIONS:
+                invalid.append({'reason': f"unknown category '{raw_cat}'", 'row': row})
+                continue
+            if raw_side is not None and raw_side not in VALID_SIDES:
+                invalid.append({'reason': f"unknown side '{raw_side}'", 'row': row})
+                continue
+            if raw_cat is not None and raw_side is None:
+                invalid.append({
+                    'reason': 'category requires a side (Bride / Groom / Common)',
+                    'row': row,
+                })
                 continue
 
             key = ((row['folder'] or '').strip().lower(), filename.strip().lower())
@@ -719,7 +819,7 @@ def import_session_tags(session_id):
                 unmatched.append({'folder': row['folder'], 'filename': filename})
                 continue
 
-            if category is None:
+            if raw_cat is None and raw_side is None:
                 cursor.execute(
                     "DELETE FROM photo_selections WHERE session_id = ? AND photo_id = ?",
                     (session_id, photo_id),
@@ -728,20 +828,21 @@ def import_session_tags(session_id):
             else:
                 cursor.execute(
                     """
-                    INSERT INTO photo_selections (id, session_id, photo_id, category, reviewed_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO photo_selections (id, session_id, photo_id, category, side, reviewed_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(session_id, photo_id) DO UPDATE SET
                         category = excluded.category,
+                        side = excluded.side,
                         reviewed_at = excluded.reviewed_at
                     """,
-                    (str(uuid.uuid4()), session_id, photo_id, category, now),
+                    (str(uuid.uuid4()), session_id, photo_id, raw_cat, raw_side, now),
                 )
                 matched += 1
 
         conn.commit()
 
         cursor.execute(
-            "SELECT COUNT(*) FROM photo_selections WHERE session_id = ? AND category IS NOT NULL",
+            "SELECT COUNT(*) FROM photo_selections WHERE session_id = ?",
             (session_id,),
         )
         reviewed_count = cursor.fetchone()[0]

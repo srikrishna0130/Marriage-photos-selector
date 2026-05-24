@@ -74,11 +74,14 @@ export const photoAPI = {
 
   getFullImageUrl: (photoId) => `${API_BASE_URL}/photos/${photoId}/full`,
 
-  updateCategory: async (photoId, category, notes = '') => {
-    const response = await apiClient.put(`/photos/${photoId}/category`, {
-      category,
-      notes,
-    });
+  updateCategory: async (photoId, patch) => {
+    // ``patch`` may be a partial { category?, side? } object, or — for
+    // backward compatibility — a raw category string.
+    const body =
+      patch && typeof patch === 'object'
+        ? { ...patch }
+        : { category: patch };
+    const response = await apiClient.put(`/photos/${photoId}/category`, body);
     return response.data;
   },
 };

@@ -28,7 +28,7 @@ describe('PhotoViewer', () => {
     filename: 'IMG_001.JPG',
     timestamp: '2026-01-15T10:30:00Z',
     folder: 'ceremony',
-    selection: { category: 'YES' },
+    selection: { category: 'YES', side: 'BRIDE' },
   };
 
   it('renders photo with correct image URL', () => {
@@ -115,9 +115,29 @@ describe('PhotoViewer', () => {
     expect(nextButton).toBeDisabled();
   });
 
-  it('calls onCategoryChange when category selected', () => {
+  it('calls onCategoryChange when a side is selected', () => {
     const onCategoryChange = vi.fn();
-    
+    const photoWithoutTags = { ...mockPhoto, selection: {} };
+
+    render(
+      <PhotoViewer
+        photo={photoWithoutTags}
+        photoIndex={0}
+        totalPhotos={10}
+        onCategoryChange={onCategoryChange}
+        onNavigate={vi.fn()}
+      />
+    );
+
+    const brideButton = screen.getByText('Bride').closest('button');
+    fireEvent.click(brideButton);
+
+    expect(onCategoryChange).toHaveBeenCalledWith('1', { side: 'BRIDE' });
+  });
+
+  it('calls onCategoryChange when a decision is selected (with side already set)', () => {
+    const onCategoryChange = vi.fn();
+
     render(
       <PhotoViewer
         photo={mockPhoto}
@@ -127,11 +147,12 @@ describe('PhotoViewer', () => {
         onNavigate={vi.fn()}
       />
     );
-    
+
+    // mockPhoto already has side=BRIDE, category=YES. Clicking Maybe sets MAYBE.
     const maybeButton = screen.getByText('Maybe').closest('button');
     fireEvent.click(maybeButton);
-    
-    expect(onCategoryChange).toHaveBeenCalledWith('1', 'MAYBE');
+
+    expect(onCategoryChange).toHaveBeenCalledWith('1', { category: 'MAYBE' });
   });
 
   it('shows no photo message when photo is null', () => {
@@ -160,8 +181,8 @@ describe('PhotoViewer', () => {
     );
     
     expect(screen.getByText(/← → Navigate/)).toBeInTheDocument();
-    expect(screen.getByText(/Y\/N\/M Select/)).toBeInTheDocument();
     expect(screen.getByText(/B\/G\/C Side/)).toBeInTheDocument();
+    expect(screen.getByText(/Y\/N\/M Decision/)).toBeInTheDocument();
     expect(screen.getByText(/X Clear/)).toBeInTheDocument();
     expect(screen.getByText(/R Rotate/)).toBeInTheDocument();
     expect(screen.getByText(/Esc Close/)).toBeInTheDocument();

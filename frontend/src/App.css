@@ -581,6 +581,14 @@ body {
   font-size: 0.875rem;
 }
 
+.category-hint {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: #6b7280;
+  margin-left: 0.4rem;
+  font-style: italic;
+}
+
 .category-divider {
   width: 1px;
   height: 2.5rem;
@@ -712,6 +720,14 @@ body {
   justify-content: center;
   font-size: 1rem;
   box-shadow: var(--shadow-md);
+}
+
+/* When both side and decision are tagged, stack them vertically. */
+.category-badge-side {
+  top: 0.5rem;
+}
+.category-badge-decision {
+  top: 3rem;
 }
 
 .active-indicator {

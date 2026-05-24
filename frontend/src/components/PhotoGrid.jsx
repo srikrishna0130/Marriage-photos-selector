@@ -10,16 +10,13 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
     );
   }
 
-  const getCategoryBadge = (category) => {
-    const badges = {
-      YES: { label: 'Yes', color: '#22c55e', emoji: '✓' },
-      NO: { label: 'No', color: '#ef4444', emoji: '✗' },
-      MAYBE: { label: 'Maybe', color: '#f59e0b', emoji: '?' },
-      BRIDE: { label: 'Bride', color: '#ec4899', emoji: '👰' },
-      GROOM: { label: 'Groom', color: '#3b82f6', emoji: '🤵' },
-      COMMON: { label: 'Common', color: '#8b5cf6', emoji: '💑' },
-    };
-    return badges[category] || null;
+  const BADGES = {
+    YES:    { label: 'Yes',    color: '#22c55e', emoji: '✓' },
+    NO:     { label: 'No',     color: '#ef4444', emoji: '✗' },
+    MAYBE:  { label: 'Maybe',  color: '#f59e0b', emoji: '?' },
+    BRIDE:  { label: 'Bride',  color: '#ec4899', emoji: '👰' },
+    GROOM:  { label: 'Groom',  color: '#3b82f6', emoji: '🤵' },
+    COMMON: { label: 'Common', color: '#8b5cf6', emoji: '💑' },
   };
 
   return (
@@ -29,7 +26,8 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
       </div>
       <div className="photo-grid-container">
         {photos.map((photo, index) => {
-          const badge = getCategoryBadge(photo.selection?.category);
+          const decisionBadge = BADGES[photo.selection?.category];
+          const sideBadge = BADGES[photo.selection?.side];
           const isActive = index === currentIndex;
 
           return (
@@ -46,13 +44,22 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
                   className="photo-thumbnail"
                   loading="lazy"
                 />
-                {badge && (
+                {sideBadge && (
                   <div
-                    className="category-badge"
-                    style={{ backgroundColor: badge.color }}
-                    title={badge.label}
+                    className="category-badge category-badge-side"
+                    style={{ backgroundColor: sideBadge.color }}
+                    title={sideBadge.label}
                   >
-                    {badge.emoji}
+                    {sideBadge.emoji}
+                  </div>
+                )}
+                {decisionBadge && (
+                  <div
+                    className="category-badge category-badge-decision"
+                    style={{ backgroundColor: decisionBadge.color }}
+                    title={decisionBadge.label}
+                  >
+                    {decisionBadge.emoji}
                   </div>
                 )}
                 {isActive && (

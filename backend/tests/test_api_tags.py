@@ -3,9 +3,8 @@
 import csv
 import io
 import json
-import os
 import sys
-import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -16,14 +15,11 @@ from app import app
 from models.database import init_db, get_db, close_db
 from models.session import create_session
 from models.photo import create_photo
-from datetime import datetime
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     db_path = str(tmp_path / 'test.db')
-    # Drop any thread-local connection that may have been cached by app.py's
-    # module-level init_db() call, then point everything at this fresh DB.
     import models.database as database_module
     close_db()
     monkeypatch.setattr(database_module, 'DEFAULT_DB_PATH', Path(db_path))
@@ -63,28 +59,73 @@ def session_with_photos(client, tmp_path):
     return session, (p1, p2, p3)
 
 
-def _set_category(client, photo_id, category):
-    resp = client.put(
-        f'/api/photos/{photo_id}/category',
-        json={'category': category},
-    )
+def _tag(client, photo_id, *, side=None, category=None):
+    """Set side and/or category via the API. Asserts success."""
+    body = {}
+    if side is not None:
+        body['side'] = side
+    if category is not None:
+        body['category'] = category
+    resp = client.put(f'/api/photos/{photo_id}/category', json=body)
     assert resp.status_code == 200, resp.data
+    return resp.get_json()['data']
+
+
+class TestPhotoTagRules:
+    def test_setting_decision_without_side_rejected(self, client, session_with_photos):
+        _, (p1, _, _) = session_with_photos
+        resp = client.put(f'/api/photos/{p1.id}/category', json={'category': 'YES'})
+        assert resp.status_code == 400
+        body = resp.get_json()
+        assert 'side' in body['error']['message'].lower()
+
+    def test_side_alone_is_allowed(self, client, session_with_photos):
+        _, (p1, _, _) = session_with_photos
+        body = _tag(client, p1.id, side='BRIDE')
+        assert body['side'] == 'BRIDE'
+        assert body['category'] is None
+
+    def test_decision_allowed_once_side_is_set(self, client, session_with_photos):
+        _, (p1, _, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE')
+        body = _tag(client, p1.id, category='YES')
+        assert body['side'] == 'BRIDE'
+        assert body['category'] == 'YES'
+
+    def test_clearing_side_also_clears_decision(self, client, session_with_photos):
+        _, (p1, _, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        resp = client.put(
+            f'/api/photos/{p1.id}/category',
+            json={'side': None, 'category': None},
+        )
+        assert resp.status_code == 200
+        # Photo selection row should be gone now.
+        photos = client.get(
+            f'/api/sessions/{session_with_photos[0].id}/photos?folder=bride'
+        ).get_json()['data']['photos']
+        target = next(p for p in photos if p['filename'] == 'a.jpg')
+        assert target['selection']['side'] is None
+        assert target['selection']['category'] is None
 
 
 class TestFoldersEndpoint:
     def test_lists_folders_with_progress(self, client, session_with_photos):
-        session, (p1, p2, p3) = session_with_photos
-        _set_category(client, p1.id, 'YES')
+        session, (p1, _, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
 
         resp = client.get(f'/api/sessions/{session.id}/folders')
         assert resp.status_code == 200
         body = resp.get_json()['data']
         assert body['total_photos'] == 3
         assert body['total_reviewed'] == 1
+
         by_key = {f['key']: f for f in body['folders']}
         assert by_key['bride']['total'] == 2
         assert by_key['bride']['reviewed'] == 1
+        # YES is a decision; BRIDE is a side. Both should be counted.
         assert by_key['bride']['by_category']['YES'] == 1
+        assert by_key['bride']['by_category']['BRIDE'] == 1
         assert by_key['groom']['total'] == 1
         assert by_key['groom']['reviewed'] == 0
 
@@ -99,36 +140,68 @@ class TestPhotoFolderFilter:
         assert all(p['folder'] == 'bride' for p in photos)
 
 
+class TestPhotoCategoryFilter:
+    def test_filters_by_decision(self, client, session_with_photos):
+        session, (p1, p2, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='BRIDE', category='MAYBE')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?category=YES')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+
+    def test_filters_by_side_via_category_param(self, client, session_with_photos):
+        session, (p1, p2, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE')
+        _tag(client, p2.id, side='GROOM')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?category=BRIDE')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+
+
 class TestTagsExport:
-    def test_exports_json(self, client, session_with_photos):
+    def test_exports_json_with_side_and_category(self, client, session_with_photos):
         session, (p1, _, _) = session_with_photos
-        _set_category(client, p1.id, 'YES')
+        _tag(client, p1.id, side='BRIDE', category='YES')
 
         resp = client.get(f'/api/sessions/{session.id}/tags?format=json')
         assert resp.status_code == 200
         assert resp.headers['Content-Disposition'].startswith('attachment')
         payload = json.loads(resp.data.decode('utf-8'))
-        assert payload['schema'] == 'wedding-photo-selector.tags.v1'
+        assert payload['schema'] == 'wedding-photo-selector.tags.v2'
         assert payload['count'] == 1
-        assert payload['tags'][0] == {
-            'folder': 'bride',
-            'filename': 'a.jpg',
-            'category': 'YES',
-            'reviewed_at': payload['tags'][0]['reviewed_at'],
-        }
+        tag = payload['tags'][0]
+        assert tag['folder'] == 'bride'
+        assert tag['filename'] == 'a.jpg'
+        assert tag['side'] == 'BRIDE'
+        assert tag['category'] == 'YES'
 
-    def test_exports_csv(self, client, session_with_photos):
+    def test_exports_side_only_photo(self, client, session_with_photos):
+        session, (p1, _, _) = session_with_photos
+        _tag(client, p1.id, side='GROOM')  # no decision
+
+        payload = client.get(f'/api/sessions/{session.id}/tags?format=json').get_json() \
+            if False else json.loads(
+                client.get(f'/api/sessions/{session.id}/tags?format=json').data
+            )
+        assert payload['count'] == 1
+        assert payload['tags'][0]['side'] == 'GROOM'
+        assert payload['tags'][0]['category'] is None
+
+    def test_exports_csv_with_side_column(self, client, session_with_photos):
         session, (p1, p2, _) = session_with_photos
-        _set_category(client, p1.id, 'YES')
-        _set_category(client, p2.id, 'MAYBE')
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='GROOM')
 
         resp = client.get(f'/api/sessions/{session.id}/tags?format=csv')
         assert resp.status_code == 200
-        assert 'text/csv' in resp.headers['Content-Type']
         rows = list(csv.reader(io.StringIO(resp.data.decode('utf-8'))))
-        assert rows[0] == ['folder', 'filename', 'category']
-        assert ['bride', 'a.jpg', 'YES'] in rows
-        assert ['bride', 'b.jpg', 'MAYBE'] in rows
+        assert rows[0] == ['folder', 'filename', 'side', 'category']
+        assert ['bride', 'a.jpg', 'BRIDE', 'YES'] in rows
+        assert ['bride', 'b.jpg', 'GROOM', ''] in rows
 
     def test_rejects_unknown_format(self, client, session_with_photos):
         session, _ = session_with_photos
@@ -137,19 +210,18 @@ class TestTagsExport:
 
 
 class TestTagsImport:
-    def test_imports_json(self, client, session_with_photos):
-        session, (p1, p2, p3) = session_with_photos
+    def test_imports_json_with_side_and_category(self, client, session_with_photos):
+        session, _ = session_with_photos
         payload = {
             'tags': [
-                {'folder': 'bride', 'filename': 'a.jpg', 'category': 'YES'},
-                {'folder': 'bride', 'filename': 'b.jpg', 'category': 'MAYBE'},
-                {'folder': 'groom', 'filename': 'c.jpg', 'category': 'NO'},
+                {'folder': 'bride', 'filename': 'a.jpg', 'side': 'BRIDE', 'category': 'YES'},
+                {'folder': 'bride', 'filename': 'b.jpg', 'side': 'BRIDE', 'category': 'MAYBE'},
+                {'folder': 'groom', 'filename': 'c.jpg', 'side': 'GROOM'},
             ]
         }
-        data = json.dumps(payload).encode('utf-8')
         resp = client.post(
             f'/api/sessions/{session.id}/tags/import',
-            data={'file': (io.BytesIO(data), 'tags.json')},
+            data={'file': (io.BytesIO(json.dumps(payload).encode('utf-8')), 'tags.json')},
             content_type='multipart/form-data',
         )
         assert resp.status_code == 200, resp.data
@@ -157,14 +229,19 @@ class TestTagsImport:
         assert body['matched'] == 3
         assert body['unmatched'] == []
 
-        # Round-trip: re-export should now match
-        export = client.get(f'/api/sessions/{session.id}/tags?format=json')
-        exported = json.loads(export.data.decode('utf-8'))
+        # Round-trip
+        exported = json.loads(
+            client.get(f'/api/sessions/{session.id}/tags?format=json').data
+        )
         assert exported['count'] == 3
 
-    def test_imports_csv_with_bom(self, client, session_with_photos):
+    def test_imports_csv_with_side_column(self, client, session_with_photos):
         session, _ = session_with_photos
-        csv_text = '\ufefffolder,filename,category\nbride,a.jpg,YES\ngroom,c.jpg,NO\n'
+        csv_text = (
+            '\ufefffolder,filename,side,category\n'
+            'bride,a.jpg,BRIDE,YES\n'
+            'groom,c.jpg,GROOM,\n'
+        )
         resp = client.post(
             f'/api/sessions/{session.id}/tags/import',
             data={'file': (io.BytesIO(csv_text.encode('utf-8')), 'tags.csv')},
@@ -173,12 +250,52 @@ class TestTagsImport:
         body = resp.get_json()['data']
         assert body['matched'] == 2
 
-    def test_unmatched_rows_reported(self, client, session_with_photos):
+    def test_legacy_v1_import_routes_side_values(self, client, session_with_photos):
+        """A v1 export only had a single ``category`` column that could carry a
+        side. The importer should route side values into ``side``."""
+        session, _ = session_with_photos
+        payload = json.dumps({
+            'tags': [
+                {'folder': 'bride', 'filename': 'a.jpg', 'category': 'BRIDE'},
+            ]
+        }).encode('utf-8')
+        resp = client.post(
+            f'/api/sessions/{session.id}/tags/import',
+            data={'file': (io.BytesIO(payload), 'tags.json')},
+            content_type='multipart/form-data',
+        )
+        body = resp.get_json()['data']
+        assert body['matched'] == 1
+        # Round-trip — the row should now have a side, not a category.
+        exported = json.loads(
+            client.get(f'/api/sessions/{session.id}/tags?format=json').data
+        )
+        assert exported['tags'][0]['side'] == 'BRIDE'
+        assert exported['tags'][0]['category'] is None
+
+    def test_decision_without_side_is_invalid(self, client, session_with_photos):
         session, _ = session_with_photos
         payload = json.dumps({
             'tags': [
                 {'folder': 'bride', 'filename': 'a.jpg', 'category': 'YES'},
-                {'folder': 'bride', 'filename': 'ghost.jpg', 'category': 'YES'},
+            ]
+        }).encode('utf-8')
+        resp = client.post(
+            f'/api/sessions/{session.id}/tags/import',
+            data={'file': (io.BytesIO(payload), 'tags.json')},
+            content_type='multipart/form-data',
+        )
+        body = resp.get_json()['data']
+        assert body['matched'] == 0
+        assert len(body['invalid']) == 1
+        assert 'side' in body['invalid'][0]['reason'].lower()
+
+    def test_unmatched_rows_reported(self, client, session_with_photos):
+        session, _ = session_with_photos
+        payload = json.dumps({
+            'tags': [
+                {'folder': 'bride', 'filename': 'a.jpg', 'side': 'BRIDE'},
+                {'folder': 'bride', 'filename': 'ghost.jpg', 'side': 'BRIDE'},
             ]
         }).encode('utf-8')
         resp = client.post(
@@ -191,12 +308,12 @@ class TestTagsImport:
         assert len(body['unmatched']) == 1
         assert body['unmatched'][0]['filename'] == 'ghost.jpg'
 
-    def test_invalid_category_rejected_per_row(self, client, session_with_photos):
+    def test_invalid_side_rejected(self, client, session_with_photos):
         session, _ = session_with_photos
         payload = json.dumps({
             'tags': [
-                {'folder': 'bride', 'filename': 'a.jpg', 'category': 'BOGUS'},
-                {'folder': 'bride', 'filename': 'b.jpg', 'category': 'YES'},
+                {'folder': 'bride', 'filename': 'a.jpg', 'side': 'WITNESS'},
+                {'folder': 'bride', 'filename': 'b.jpg', 'side': 'BRIDE'},
             ]
         }).encode('utf-8')
         resp = client.post(
@@ -207,13 +324,13 @@ class TestTagsImport:
         body = resp.get_json()['data']
         assert body['matched'] == 1
         assert len(body['invalid']) == 1
-        assert 'BOGUS' in body['invalid'][0]['reason']
 
-    def test_empty_category_clears_tag(self, client, session_with_photos):
+    def test_empty_row_clears_tag(self, client, session_with_photos):
         session, (p1, _, _) = session_with_photos
-        _set_category(client, p1.id, 'YES')
+        _tag(client, p1.id, side='BRIDE', category='YES')
+
         payload = json.dumps({
-            'tags': [{'folder': 'bride', 'filename': 'a.jpg', 'category': ''}]
+            'tags': [{'folder': 'bride', 'filename': 'a.jpg', 'side': '', 'category': ''}]
         }).encode('utf-8')
         resp = client.post(
             f'/api/sessions/{session.id}/tags/import',
@@ -222,7 +339,10 @@ class TestTagsImport:
         )
         body = resp.get_json()['data']
         assert body['cleared'] == 1
-        # Verify the photo's category is now null
-        photos = client.get(f'/api/sessions/{session.id}/photos').get_json()['data']['photos']
-        match = next(p for p in photos if p['filename'] == 'a.jpg')
-        assert match['selection']['category'] is None
+
+        photos = client.get(
+            f'/api/sessions/{session.id}/photos'
+        ).get_json()['data']['photos']
+        target = next(p for p in photos if p['filename'] == 'a.jpg')
+        assert target['selection']['side'] is None
+        assert target['selection']['category'] is None

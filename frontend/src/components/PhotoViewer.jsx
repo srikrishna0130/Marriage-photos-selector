@@ -29,13 +29,37 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  // Toggle category: set it, or clear if already set
-  const toggleCategory = (category) => {
+  const SIDE_KEYS = ['BRIDE', 'GROOM', 'COMMON'];
+  const DECISION_KEYS = ['YES', 'NO', 'MAYBE'];
+
+  const toggleTag = (key) => {
     if (!photo) return;
-    if (photo.selection?.category === category) {
-      onCategoryChange(photo.id, null);
-    } else {
-      onCategoryChange(photo.id, category);
+    const currentDecision = photo.selection?.category ?? null;
+    const currentSide = photo.selection?.side ?? null;
+
+    if (SIDE_KEYS.includes(key)) {
+      // Clearing a side also clears any decision (backend would reject
+      // a decision without a side, and the UX is clearer this way).
+      if (currentSide === key) {
+        onCategoryChange(photo.id, { side: null, category: null });
+      } else {
+        onCategoryChange(photo.id, { side: key });
+      }
+      return;
+    }
+
+    if (DECISION_KEYS.includes(key)) {
+      if (currentDecision === key) {
+        // Always allow clearing the current decision, even if (due to
+        // pre-migration data) the side happens to be empty.
+        onCategoryChange(photo.id, { category: null });
+        return;
+      }
+      if (!currentSide) {
+        // No side set → silently ignore.
+        return;
+      }
+      onCategoryChange(photo.id, { category: key });
     }
   };
 
@@ -45,7 +69,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
   const handleClear = () => {
     if (photo) {
-      onCategoryChange(photo.id, null);
+      onCategoryChange(photo.id, { category: null, side: null });
     }
   };
 
@@ -86,12 +110,12 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   useKeyboardNav({
     onLeft: () => handleNavigate('prev'),
     onRight: () => handleNavigate('next'),
-    onY: () => toggleCategory('YES'),
-    onN: () => toggleCategory('NO'),
-    onM: () => toggleCategory('MAYBE'),
-    onB: () => toggleCategory('BRIDE'),
-    onG: () => toggleCategory('GROOM'),
-    onC: () => toggleCategory('COMMON'),
+    onY: () => toggleTag('YES'),
+    onN: () => toggleTag('NO'),
+    onM: () => toggleTag('MAYBE'),
+    onB: () => toggleTag('BRIDE'),
+    onG: () => toggleTag('GROOM'),
+    onC: () => toggleTag('COMMON'),
     onX: handleClear,
     onR: handleRotate,
     onSpace: toggleFullscreen,
@@ -129,8 +153,8 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     });
   };
 
-  const handleCategoryChange = (category) => {
-    onCategoryChange(photo.id, category);
+  const handleCategoryChange = (patch) => {
+    onCategoryChange(photo.id, patch);
   };
 
   const imageUrl = photoAPI.getFullImageUrl(photo.id);
@@ -228,14 +252,15 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
       <div className="photo-viewer-footer">
         <CategorySelector
-          currentCategory={photo.selection?.category}
+          currentDecision={photo.selection?.category}
+          currentSide={photo.selection?.side}
           onChange={handleCategoryChange}
         />
 
         {!isFullscreen && (
           <div className="keyboard-hints">
-            <span>Y/N/M Select</span>
             <span>B/G/C Side</span>
+            <span>Y/N/M Decision</span>
             <span>X Clear</span>
             <span>R Rotate</span>
             <span>← → Navigate</span>

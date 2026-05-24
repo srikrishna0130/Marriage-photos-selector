@@ -84,10 +84,18 @@ export const SessionProvider = ({ children }) => {
       setLoading(true);
       setError(null);
 
-      const photosData = await photoAPI.listPhotos(currentSession.id, {
-        folder: folder.key,
-        per_page: 5000,
-      });
+      // A "virtual" folder is one of the synthetic entries the home page
+      // exposes alongside real disk folders — e.g. "All photos" or a
+      // tag-filter view ("Yes", "Bride", "Untagged"). They use the
+      // category query parameter instead of (or in addition to) folder.
+      const params = { per_page: 5000 };
+      if (folder.virtual) {
+        if (folder.category) params.category = folder.category;
+      } else {
+        params.folder = folder.key;
+      }
+
+      const photosData = await photoAPI.listPhotos(currentSession.id, params);
 
       // Merge any locally-cached categories
       const storageKey = `${STORAGE_PREFIX}session_${currentSession.id}_categories`;
@@ -95,12 +103,18 @@ export const SessionProvider = ({ children }) => {
       const merged = (photosData.photos || []).map((photo) => {
         const local = savedCategories[photo.id];
         if (local) {
+          // Support both old shape (just a string) and new shape ({category, side}).
+          const localCat = typeof local === 'object' ? local.category : local;
+          const localSide = typeof local === 'object' ? local.side : null;
           return {
             ...photo,
             selection: {
               ...photo.selection,
-              category: local.category,
-              is_reviewed: true,
+              category: localCat ?? photo.selection?.category ?? null,
+              side: localSide ?? photo.selection?.side ?? null,
+              is_reviewed:
+                (localCat ?? photo.selection?.category) != null ||
+                (localSide ?? photo.selection?.side) != null,
             },
           };
         }
@@ -155,16 +169,50 @@ export const SessionProvider = ({ children }) => {
     }
   }, [photos.length, currentSession, savePosition]);
 
-  const updatePhotoCategory = useCallback(async (photoId, category) => {
+  const updatePhotoCategory = useCallback(async (photoId, patch) => {
+    // ``patch`` is either a single category string (legacy callers) or
+    // a partial { category?, side? } update. Both fields may be set to
+    // null to clear them.
+    const normalized =
+      patch === null || patch === undefined || typeof patch === 'string'
+        ? { category: patch ?? null }
+        : { ...patch };
+
     try {
+      // Optimistically figure out the new (category, side) tuple for this
+      // photo so we can mirror it to localStorage and the in-memory list.
+      const target = photos.find((p) => p.id === photoId);
+      const currentCategory = target?.selection?.category ?? null;
+      const currentSide = target?.selection?.side ?? null;
+
+      const nextCategory =
+        normalized.category === undefined ? currentCategory : normalized.category || null;
+      let nextSide =
+        normalized.side === undefined ? currentSide : normalized.side || null;
+
+      // Mirror the backend's invariant: a decision requires a side.
+      const finalCategory = nextSide ? nextCategory : null;
+      nextSide = nextSide || null;
+
       if (currentSession) {
         const storageKey = `${STORAGE_PREFIX}session_${currentSession.id}_categories`;
         const existing = JSON.parse(localStorage.getItem(storageKey) || '{}');
-        existing[photoId] = { category, timestamp: new Date().toISOString() };
+        if (finalCategory === null && nextSide === null) {
+          delete existing[photoId];
+        } else {
+          existing[photoId] = {
+            category: finalCategory,
+            side: nextSide,
+            timestamp: new Date().toISOString(),
+          };
+        }
         localStorage.setItem(storageKey, JSON.stringify(existing));
       }
 
-      await photoAPI.updateCategory(photoId, category);
+      const body = {};
+      if (normalized.category !== undefined) body.category = normalized.category;
+      if (normalized.side !== undefined) body.side = normalized.side;
+      await photoAPI.updateCategory(photoId, body);
 
       setPhotos((prev) =>
         prev.map((p) =>
@@ -173,27 +221,34 @@ export const SessionProvider = ({ children }) => {
                 ...p,
                 selection: {
                   ...p.selection,
-                  category,
-                  is_reviewed: true,
+                  category: finalCategory,
+                  side: nextSide,
+                  is_reviewed: finalCategory !== null || nextSide !== null,
                 },
               }
             : p
         )
       );
 
-      // Optimistically bump the current folder's progress so the home page
-      // reflects the change when the user returns.
+      // Refresh the current folder's progress optimistically.
       if (currentFolder) {
-        setFolders((prev) =>
-          prev.map((f) =>
-            f.key === currentFolder.key
-              ? {
-                  ...f,
-                  reviewed: Math.min(f.total, (f.reviewed || 0) + (category ? 1 : 0)),
-                }
-              : f
-          )
-        );
+        const wasTagged = currentCategory !== null || currentSide !== null;
+        const isTagged = finalCategory !== null || nextSide !== null;
+        if (wasTagged !== isTagged) {
+          setFolders((prev) =>
+            prev.map((f) =>
+              f.key === currentFolder.key
+                ? {
+                    ...f,
+                    reviewed: Math.max(
+                      0,
+                      Math.min(f.total, (f.reviewed || 0) + (isTagged ? 1 : -1))
+                    ),
+                  }
+                : f
+            )
+          );
+        }
       }
 
       return true;
@@ -201,7 +256,7 @@ export const SessionProvider = ({ children }) => {
       setError(err.message);
       throw err;
     }
-  }, [currentSession, currentFolder]);
+  }, [currentSession, currentFolder, photos]);
 
   const clearSession = useCallback(() => {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
