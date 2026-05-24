@@ -3,26 +3,16 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import CategorySelector from '../../components/CategorySelector';
 
 describe('CategorySelector', () => {
-  it('renders all six buttons (3 sides + 3 decisions)', () => {
+  it('renders all six buttons (3 decisions + 3 sides)', () => {
     render(<CategorySelector currentDecision={null} currentSide={null} onChange={vi.fn()} />);
     ['Yes', 'No', 'Maybe', 'Bride', 'Groom', 'Common'].forEach((label) => {
       expect(screen.getByText(label)).toBeInTheDocument();
     });
   });
 
-  it('disables decision buttons when no side is set', () => {
+  it('all six are enabled by default — decision and side are independent', () => {
     render(<CategorySelector currentDecision={null} currentSide={null} onChange={vi.fn()} />);
-    ['Yes', 'No', 'Maybe'].forEach((label) => {
-      expect(screen.getByText(label).closest('button')).toBeDisabled();
-    });
-    ['Bride', 'Groom', 'Common'].forEach((label) => {
-      expect(screen.getByText(label).closest('button')).not.toBeDisabled();
-    });
-  });
-
-  it('enables decision buttons once a side is set', () => {
-    render(<CategorySelector currentDecision={null} currentSide="BRIDE" onChange={vi.fn()} />);
-    ['Yes', 'No', 'Maybe'].forEach((label) => {
+    ['Yes', 'No', 'Maybe', 'Bride', 'Groom', 'Common'].forEach((label) => {
       expect(screen.getByText(label).closest('button')).not.toBeDisabled();
     });
   });
@@ -41,18 +31,25 @@ describe('CategorySelector', () => {
     expect(onChange).toHaveBeenCalledWith({ side: 'BRIDE' });
   });
 
-  it('clicking the active side clears both side and decision', () => {
+  it('clicking the active side clears only the side', () => {
     const onChange = vi.fn();
     render(<CategorySelector currentDecision="YES" currentSide="BRIDE" onChange={onChange} />);
     fireEvent.click(screen.getByText('Bride').closest('button'));
-    expect(onChange).toHaveBeenCalledWith({ side: null, category: null });
+    expect(onChange).toHaveBeenCalledWith({ side: null });
   });
 
-  it('clicking a decision (with a side set) sends { category }', () => {
+  it('clicking a decision sends { category } — no side required', () => {
     const onChange = vi.fn();
-    render(<CategorySelector currentDecision={null} currentSide="GROOM" onChange={onChange} />);
+    render(<CategorySelector currentDecision={null} currentSide={null} onChange={onChange} />);
     fireEvent.click(screen.getByText('Maybe').closest('button'));
     expect(onChange).toHaveBeenCalledWith({ category: 'MAYBE' });
+  });
+
+  it('clicking a decision with a side already set still works', () => {
+    const onChange = vi.fn();
+    render(<CategorySelector currentDecision={null} currentSide="GROOM" onChange={onChange} />);
+    fireEvent.click(screen.getByText('Yes').closest('button'));
+    expect(onChange).toHaveBeenCalledWith({ category: 'YES' });
   });
 
   it('clicking the active decision clears it', () => {
@@ -60,13 +57,6 @@ describe('CategorySelector', () => {
     render(<CategorySelector currentDecision="YES" currentSide="BRIDE" onChange={onChange} />);
     fireEvent.click(screen.getByText('Yes').closest('button'));
     expect(onChange).toHaveBeenCalledWith({ category: null });
-  });
-
-  it('clicking a disabled decision does not call onChange', () => {
-    const onChange = vi.fn();
-    render(<CategorySelector currentDecision={null} currentSide={null} onChange={onChange} />);
-    fireEvent.click(screen.getByText('Yes').closest('button'));
-    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('disables every button when disabled prop is true', () => {

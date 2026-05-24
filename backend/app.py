@@ -587,14 +587,6 @@ def update_photo_category(photo_id):
         )
         final_notes = notes if notes is not None else current_notes
 
-        # Enforce: decision requires a side.
-        if final_category is not None and final_side is None:
-            return error_response(
-                'VALIDATION_ERROR',
-                'Pick a side (Bride / Groom / Common) before setting a decision.',
-                400,
-            )
-
         reviewed_at = datetime.now().isoformat() if (final_category or final_side) else None
 
         if final_category is None and final_side is None:
@@ -867,12 +859,6 @@ def import_session_tags(session_id):
                 continue
             if raw_side is not None and raw_side not in VALID_SIDES:
                 invalid.append({'reason': f"unknown side '{raw_side}'", 'row': row})
-                continue
-            if raw_cat is not None and raw_side is None:
-                invalid.append({
-                    'reason': 'category requires a side (Bride / Groom / Common)',
-                    'row': row,
-                })
                 continue
 
             key = ((row['folder'] or '').strip().lower(), filename.strip().lower())

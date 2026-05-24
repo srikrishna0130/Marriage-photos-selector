@@ -68,28 +68,18 @@ const PhotoViewer = ({
     const currentSide = photo.selection?.side ?? null;
 
     if (SIDE_KEYS.includes(key)) {
-      // Clearing a side also clears any decision (backend would reject
-      // a decision without a side, and the UX is clearer this way).
-      if (currentSide === key) {
-        onCategoryChange(photo.id, { side: null, category: null });
-      } else {
-        onCategoryChange(photo.id, { side: key });
-      }
+      onCategoryChange(
+        photo.id,
+        currentSide === key ? { side: null } : { side: key }
+      );
       return;
     }
 
     if (DECISION_KEYS.includes(key)) {
-      if (currentDecision === key) {
-        // Always allow clearing the current decision, even if (due to
-        // pre-migration data) the side happens to be empty.
-        onCategoryChange(photo.id, { category: null });
-        return;
-      }
-      if (!currentSide) {
-        // No side set → silently ignore.
-        return;
-      }
-      onCategoryChange(photo.id, { category: key });
+      onCategoryChange(
+        photo.id,
+        currentDecision === key ? { category: null } : { category: key }
+      );
     }
   };
 
@@ -228,6 +218,13 @@ const PhotoViewer = ({
             📦 Tags
           </button>
 
+          <button
+            className="btn-icon"
+            onClick={handleRotate}
+            title="Rotate 90° (R)"
+          >
+            ↻
+          </button>
           <button
             className="btn-icon"
             onClick={toggleFullscreen}

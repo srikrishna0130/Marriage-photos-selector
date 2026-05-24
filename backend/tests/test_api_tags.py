@@ -72,12 +72,12 @@ def _tag(client, photo_id, *, side=None, category=None):
 
 
 class TestPhotoTagRules:
-    def test_setting_decision_without_side_rejected(self, client, session_with_photos):
+    def test_decision_alone_is_allowed(self, client, session_with_photos):
+        """Side and decision are fully independent — a decision can stand on its own."""
         _, (p1, _, _) = session_with_photos
-        resp = client.put(f'/api/photos/{p1.id}/category', json={'category': 'YES'})
-        assert resp.status_code == 400
-        body = resp.get_json()
-        assert 'side' in body['error']['message'].lower()
+        body = _tag(client, p1.id, category='YES')
+        assert body['category'] == 'YES'
+        assert body['side'] is None
 
     def test_side_alone_is_allowed(self, client, session_with_photos):
         _, (p1, _, _) = session_with_photos
@@ -85,14 +85,24 @@ class TestPhotoTagRules:
         assert body['side'] == 'BRIDE'
         assert body['category'] is None
 
-    def test_decision_allowed_once_side_is_set(self, client, session_with_photos):
+    def test_both_can_be_set_in_either_order(self, client, session_with_photos):
         _, (p1, _, _) = session_with_photos
         _tag(client, p1.id, side='BRIDE')
         body = _tag(client, p1.id, category='YES')
         assert body['side'] == 'BRIDE'
         assert body['category'] == 'YES'
 
-    def test_clearing_side_also_clears_decision(self, client, session_with_photos):
+    def test_clearing_side_keeps_decision(self, client, session_with_photos):
+        """Clearing one dimension must not touch the other."""
+        _, (p1, _, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        resp = client.put(f'/api/photos/{p1.id}/category', json={'side': None})
+        assert resp.status_code == 200
+        body = resp.get_json()['data']
+        assert body['side'] is None
+        assert body['category'] == 'YES'
+
+    def test_clearing_both_deletes_selection_row(self, client, session_with_photos):
         _, (p1, _, _) = session_with_photos
         _tag(client, p1.id, side='BRIDE', category='YES')
         resp = client.put(
@@ -100,7 +110,6 @@ class TestPhotoTagRules:
             json={'side': None, 'category': None},
         )
         assert resp.status_code == 200
-        # Photo selection row should be gone now.
         photos = client.get(
             f'/api/sessions/{session_with_photos[0].id}/photos?folder=bride'
         ).get_json()['data']['photos']
@@ -397,7 +406,8 @@ class TestTagsImport:
         assert exported['tags'][0]['side'] == 'BRIDE'
         assert exported['tags'][0]['category'] is None
 
-    def test_decision_without_side_is_invalid(self, client, session_with_photos):
+    def test_decision_without_side_is_accepted(self, client, session_with_photos):
+        """Side and decision are independent — a decision-only row is fine."""
         session, _ = session_with_photos
         payload = json.dumps({
             'tags': [
@@ -410,9 +420,14 @@ class TestTagsImport:
             content_type='multipart/form-data',
         )
         body = resp.get_json()['data']
-        assert body['matched'] == 0
-        assert len(body['invalid']) == 1
-        assert 'side' in body['invalid'][0]['reason'].lower()
+        assert body['matched'] == 1
+        assert body['invalid'] == []
+        # Round-trip: the row should have category=YES, side=None.
+        exported = json.loads(
+            client.get(f'/api/sessions/{session.id}/tags?format=json').data
+        )
+        assert exported['tags'][0]['category'] == 'YES'
+        assert exported['tags'][0]['side'] is None
 
     def test_unmatched_rows_reported(self, client, session_with_photos):
         session, _ = session_with_photos

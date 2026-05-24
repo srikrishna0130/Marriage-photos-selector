@@ -316,8 +316,8 @@ export const SessionProvider = ({ children }) => {
       let nextSide =
         normalized.side === undefined ? currentSide : normalized.side || null;
 
-      // Mirror the backend's invariant: a decision requires a side.
-      const finalCategory = nextSide ? nextCategory : null;
+      // Decision and side are fully independent — no cross-clearing.
+      const finalCategory = nextCategory;
       nextSide = nextSide || null;
 
       if (currentSession) {

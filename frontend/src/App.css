@@ -466,6 +466,14 @@ body {
   padding: 0.15rem 0.5rem;
 }
 
+.photo-viewer-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0; /* allow inner flex children to shrink below content size */
+  overflow: hidden;
+}
+
 .photo-display-container {
   flex: 1;
   display: flex;
@@ -473,6 +481,7 @@ body {
   justify-content: center;
   position: relative;
   overflow: hidden;
+  min-height: 0; /* same trick — let .photo-image actually constrain to parent */
   background-color: #000;
 }
 
@@ -482,11 +491,16 @@ body {
   align-items: center;
   justify-content: center;
   padding: 2rem;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .photo-image {
   max-width: 100%;
   max-height: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
   box-shadow: var(--shadow-lg);
   transition: transform 0.3s ease;
