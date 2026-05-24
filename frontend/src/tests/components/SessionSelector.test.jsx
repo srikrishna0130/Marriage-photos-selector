@@ -9,7 +9,6 @@ vi.mock('../../services/api', () => ({
     listSessions: vi.fn(),
     createSession: vi.fn(),
     deleteSession: vi.fn(),
-    analyzeSession: vi.fn(),
   },
 }));
 

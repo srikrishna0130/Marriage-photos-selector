@@ -49,15 +49,12 @@ const SessionSelector = ({ onSessionSelect }) => {
         formData.name.trim(),
         formData.photoDir.trim()
       );
-      
-      // Trigger analysis
-      await sessionAPI.analyzeSession(session.id);
-      
+
       setSessions([session, ...sessions]);
       setShowCreateForm(false);
       setFormData({ name: '', photoDir: '' });
-      
-      // Auto-select the new session
+
+      // Auto-select the new session (scan kicked off server-side already).
       onSessionSelect(session);
     } catch (err) {
       // Handle duplicate session error

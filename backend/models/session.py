@@ -287,51 +287,31 @@ def list_sessions(
 
 
 def get_session_stats(session_id: str) -> Optional[Dict[str, Any]]:
-    """
-    Get statistics for a session.
-    
-    Args:
-        session_id: Session UUID
-        
-    Returns:
-        dict: Statistics including photo counts by category
-    """
+    """Get tagging statistics for a session."""
     session = get_session(session_id)
     if session is None:
         return None
-    
+
     conn = get_db()
     cursor = conn.cursor()
-    
-    # Get category counts
-    cursor.execute("""
-        SELECT category, COUNT(*) as count
+    cursor.execute(
+        """
+        SELECT category, COUNT(*) AS count
         FROM photo_selections
         WHERE session_id = ?
         GROUP BY category
-    """, (session_id,))
-    
+        """,
+        (session_id,),
+    )
     category_counts = {row['category']: row['count'] for row in cursor.fetchall() if row['category']}
-    
-    # Get sampled count
-    cursor.execute("""
-        SELECT COUNT(*) as count
-        FROM photo_selections
-        WHERE session_id = ? AND is_sampled = TRUE
-    """, (session_id,))
-    
-    sampled_count = cursor.fetchone()['count']
-    
+
     return {
         'session_id': session_id,
         'total_photos': session.total_photos,
         'reviewed_count': session.reviewed_count,
         'last_position': session.last_position,
-        'sampled_count': sampled_count,
         'by_category': {
-            'MUST_HAVE': category_counts.get('MUST_HAVE', 0),
-            'GOOD': category_counts.get('GOOD', 0),
-            'MAYBE': category_counts.get('MAYBE', 0),
-            'DISCARD': category_counts.get('DISCARD', 0)
-        }
+            cat: category_counts.get(cat, 0)
+            for cat in ('YES', 'NO', 'MAYBE', 'BRIDE', 'GROOM', 'COMMON')
+        },
     }

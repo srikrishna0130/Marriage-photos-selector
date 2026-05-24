@@ -4,7 +4,7 @@ import SessionSelector from './components/SessionSelector';
 import FolderBrowser from './components/FolderBrowser';
 import PhotoViewer from './components/PhotoViewer';
 import PhotoGrid from './components/PhotoGrid';
-import ExportDialog from './components/ExportDialog';
+import TagsDialog from './components/TagsDialog';
 import './App.css';
 import './components/FolderBrowser.css';
 
@@ -19,6 +19,7 @@ function AppContent() {
     loading,
     error,
     loadSession,
+    loadFolders,
     openFolder,
     closeFolder,
     clearSession,
@@ -30,7 +31,7 @@ function AppContent() {
   } = useSession();
 
   const [showGrid, setShowGrid] = useState(true);
-  const [showExportDialog, setShowExportDialog] = useState(false);
+  const [showTagsDialog, setShowTagsDialog] = useState(false);
 
   useEffect(() => {
     const lastSessionId = localStorage.getItem('lastSessionId');
@@ -128,14 +129,17 @@ function AppContent() {
           folders={folders}
           onOpenFolder={handleOpenFolder}
           onExitSession={handleExitSession}
-          onExport={() => setShowExportDialog(true)}
+          onExport={() => setShowTagsDialog(true)}
         />
-        {showExportDialog && (
-          <ExportDialog
+        {showTagsDialog && (
+          <TagsDialog
             sessionId={currentSession.id}
             sessionName={currentSession.name}
-            onClose={() => setShowExportDialog(false)}
-            onSuccess={() => setShowExportDialog(false)}
+            onClose={() => setShowTagsDialog(false)}
+            onImported={async () => {
+              // Refresh folder progress so imported tags show up immediately.
+              try { await loadFolders(currentSession.id); } catch {}
+            }}
           />
         )}
       </>

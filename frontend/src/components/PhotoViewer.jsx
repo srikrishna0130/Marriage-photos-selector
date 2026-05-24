@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
-import ExportDialog from './ExportDialog';
+import TagsDialog from './TagsDialog';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useSession } from '../context/SessionContext';
 
@@ -9,7 +9,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const [imageError, setImageError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [showExportDialog, setShowExportDialog] = useState(false);
+  const [showTagsDialog, setShowTagsDialog] = useState(false);
   const [rotation, setRotation] = useState(0);
   const containerRef = useRef(null);
   const { currentSession } = useSession();
@@ -135,11 +135,6 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
 
   const imageUrl = photoAPI.getFullImageUrl(photo.id);
 
-  const handleExportSuccess = (stats) => {
-    console.log('Export successful:', stats);
-    // Could show a toast notification here
-  };
-
   return (
     <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''}`} ref={containerRef}>
       <div className="photo-viewer-main">
@@ -164,10 +159,10 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
         <div className="header-actions">
           <button
             className="btn-export"
-            onClick={() => setShowExportDialog(true)}
-            title="Export selected photos"
+            onClick={() => setShowTagsDialog(true)}
+            title="Export / import tags"
           >
-            📦 Export
+            📦 Tags
           </button>
 
           <button
@@ -340,13 +335,12 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
         </div>
       )}
 
-      {/* Export Dialog */}
-      {showExportDialog && currentSession && (
-        <ExportDialog
+      {/* Tags Dialog */}
+      {showTagsDialog && currentSession && (
+        <TagsDialog
           sessionId={currentSession.id}
           sessionName={currentSession.name}
-          onClose={() => setShowExportDialog(false)}
-          onSuccess={handleExportSuccess}
+          onClose={() => setShowTagsDialog(false)}
         />
       )}
       </div>

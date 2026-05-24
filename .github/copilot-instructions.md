@@ -1,86 +1,97 @@
 # Copilot Instructions — Wedding Photo Selector
 
-## Project Overview
-A full-stack application that helps narrow down a large set of wedding photos (~3,500) to a curated selection (~200–300) using clustering, image quality analysis, and smart sampling.
+## What this app is
+A small full-stack tool for tagging photos. Pick a session, browse
+folders, walk each folder photo-by-photo, tag with `Yes / No / Maybe`
+plus `Bride / Groom / Common`, then export tags to JSON or CSV.
 
-- **Backend**: Python 3.9+, Flask, SQLite, scikit-learn, OpenCV, Pillow (in `backend/`)
-- **Frontend**: React + Vite (JavaScript) (in `frontend/`)
-- **Docs**: See `docs/` for architecture, requirements, and implementation phases.
+There is **no** clustering, ML, sampling, quality scoring, or similar-
+photo detection in the current codebase. All of that was removed; see
+`ROADMAP.md` if any of it should come back, and the
+`backup/before-cleanup-2026-05-24` branch for the old code.
 
-## Repository Layout
+## Stack
+- Backend: Python 3.9+, Flask, SQLite, Pillow (only).
+- Frontend: React 18 + Vite (JavaScript).
+- Target OS: Windows. Launchers (`start.bat`, `start_backend.cmd`,
+  `start_frontend.cmd`) are Windows-only and assume `fnm` for Node.
+
+## Repo layout
 ```
-backend/    Flask API — models/, services/, utils/, tests/, app.py
-frontend/   React app — src/components, src/context, src/services, src/tests
-docs/       Design docs (00-INDEX.md is the entry point)
-start.py    One-command launcher (backend + frontend with interleaved logs)
-start.bat   Windows launcher — opens separate windows per service
-dev.py      Lightweight dev launcher
+backend/
+  app.py                  – every Flask route (slim, no heavy services)
+  models/                 – database.py, session.py, photo.py
+  services/               – photo_scanner.py, exif_reader.py, thumbnail_generator.py
+  tests/                  – pytest (test_models, test_api_tags, test_photo_scanner, …)
+frontend/src/
+  App.jsx                 – three-view state machine
+  context/SessionContext.jsx
+  components/             – SessionSelector, FolderBrowser, PhotoViewer,
+                            PhotoGrid, CategorySelector, TagsDialog
+  services/api.js         – axios client (sessionAPI / photoAPI / tagsAPI)
+  hooks/useKeyboardNav.js
+docs/ARCHITECTURE.md      – current architecture + API surface
+ROADMAP.md                – future plans and what was deliberately removed
+README.md, QUICK_START.md – user-facing docs
 ```
 
-## Environment
-- Target OS: **Windows** (paths use backslashes; `venv\Scripts\activate`).
-- Backend runs on port **5000**, frontend on **5173**.
-- Python virtualenv lives at `backend/venv/` — never commit it.
-- SQLite DB at `backend/wedding_photos.db`, thumbnails in `.thumbnails/` — never commit.
+## Coding conventions
+- Python: PEP 8, type hints on new public functions. Keep `app.py` thin
+  — business logic goes in `services/` or `models/`. Never block the
+  request thread with heavy work; use a daemon thread (see the scan-on-
+  create handler).
+- React: functional components + hooks. State goes through
+  `SessionContext`; do not add Redux or other stores. API calls go
+  through `src/services/api.js`; components must not call `fetch` /
+  `axios` directly.
+- Preserve the keyboard shortcuts: `← →` navigate, `Y N M B G C` tag,
+  `X` clear, `R` rotate, `Space` fullscreen, `T` thumbnail strip, `Esc`
+  back, `?` help. If you add a shortcut, update the help panel and
+  `QUICK_START.md`.
 
-## Setup Commands
-```powershell
-# Backend
-cd backend
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
+## Domain vocabulary
+- **Session** – a tagging project tied to a photo directory.
+- **Folder** – a subdirectory under that root. The home page is a folder
+  grid with per-folder progress.
+- **Category** – the single per-photo tag (`YES / NO / MAYBE / BRIDE /
+  GROOM / COMMON` or `NULL`).
+- **Tags export / import** – JSON or CSV file with `{folder, filename,
+  category}` rows. Matched by lowercased `(folder, filename)`.
 
-# Frontend
-cd frontend
-npm install
-```
-
-## Running
-- Prefer `python start.py` for development.
-- Manual: `python backend/app.py` and `npm run dev` (in `frontend/`).
-
-## Testing & Linting
+## Testing / linting
 - Backend: `cd backend; pytest`
 - Frontend: `cd frontend; npm test`
-- Always run the relevant test suite after changes in that area. Do not introduce new test frameworks or linters unless asked.
+- No linters are configured. Don't introduce new ones unless asked.
+- After backend changes, run `pytest`. After frontend changes, run
+  `npm test`.
 
-## Coding Conventions
+## Things to avoid
+- Don't commit `venv/`, `node_modules/`, `dist/`, `__pycache__/`,
+  `.thumbnails/`, `*.db`, user photos. `.gitignore` already covers them.
+- Don't hardcode absolute Windows paths (`C:\Users\srikr\…`) in source;
+  read from session / config.
+- Don't reintroduce removed dependencies (`scikit-learn`, `opencv-
+  python`, `numpy`, `imagehash`) unless you're explicitly reinstating a
+  feature from `ROADMAP.md`. The whole point of the cleanup was to keep
+  this small.
+- Don't change the database schema without an idempotent migration in
+  `models/database.py._migrate_schema`.
+- Don't rewrite `start.bat` / `start_backend.cmd` / `start_frontend.cmd`
+  unless the task is explicitly about launchers.
 
-### Python (backend)
-- Follow PEP 8; keep functions small and pure where possible.
-- Organize new code by layer: `models/` (DB schema/ORM), `services/` (business logic: clustering, quality, sampling, export), `utils/` (pure helpers), `app.py` (Flask routes only — thin).
-- Use type hints for new public functions.
-- Keep image processing (OpenCV/Pillow/sklearn) inside `services/`. Do not import heavy ML libs at module load time in `app.py`.
-- Long-running analysis (cluster/quality/sample) must run asynchronously with progress updates — follow existing session/progress patterns.
-- Use the existing SQLite connection/session helpers; do not open ad-hoc connections.
+## When adding features
+1. Check `docs/ARCHITECTURE.md` and `ROADMAP.md` to see if it's planned
+   work or new.
+2. Backend: add logic in `services/` (or a tiny model helper), expose
+   via a Flask route in `app.py`, add a test in `backend/tests/`.
+3. Frontend: add an API method in `src/services/api.js`, then build the
+   component under `src/components/` and wire it through
+   `SessionContext` if it needs shared state.
+4. Update `README.md` / `QUICK_START.md` only if user-facing behaviour
+   changes.
+5. If you remove something, add a "what got removed and how to bring it
+   back" entry to `ROADMAP.md`.
 
-### JavaScript / React (frontend)
-- Functional components with hooks. State management via the existing `src/context/` providers — don't add Redux or other stores.
-- API calls go through `src/services/` — components must not call `fetch` directly.
-- Preserve existing keyboard shortcuts (`←/→`, `1-4`, `↑/↓`, `C`, `G`, `Space`, `Esc`, `?`). When adding shortcuts, update the help panel and `QUICK_START.md`.
-- Keep components in `src/components/` focused; co-locate small subcomponents when only used in one place.
-
-## Domain Concepts (use this vocabulary)
-- **Session** — a review project tied to a photo directory.
-- **Cluster** — group of photos by timestamp (DBSCAN).
-- **Sampled** — the AI-selected ~500-photo subset for review.
-- **Category** — user labels: `Keep`, `Maybe`, `Skip`, `Flag` (keys `1`–`4`).
-- **Quality score** — 0–100 composite (blur, faces, exposure, etc.).
-
-## Things to Avoid
-- Don't commit: `venv/`, `node_modules/`, `dist/`, `__pycache__/`, `.thumbnails/`, `*.db`, `exports/`, user photos.
-- Don't hardcode absolute Windows paths (e.g., `C:\Users\srikr\...`) in source — read from session/config.
-- Don't block the Flask request thread with image processing; use the existing background job pattern.
-- Don't change the database schema without an accompanying migration/notes in `docs/`.
-- Don't rewrite the startup scripts (`start.py`, `start.bat`, `dev.py`) unless the task is explicitly about launchers.
-
-## When Adding Features
-1. Check `docs/01-REQUIREMENTS.md` and `docs/02-ARCHITECTURE.md` to align with intent.
-2. Add/extend service logic in `backend/services/` with unit tests in `backend/tests/`.
-3. Expose via a Flask route in `app.py`; add a client method in `frontend/src/services/`.
-4. Wire UI in a component under `frontend/src/components/`.
-5. Update `README.md` / `QUICK_START.md` only if user-facing behavior changes.
-
-## Commit Style
-- Small, focused commits with imperative subject lines (e.g., `Add burst-group deduplication to sampling service`).
+## Commit style
+Small, focused commits, imperative subject lines:
+`Add folder filter to photos endpoint`.

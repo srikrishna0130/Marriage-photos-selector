@@ -52,7 +52,7 @@ class TestDatabase:
         """)
         tables = {row[0] for row in cursor.fetchall()}
         
-        expected_tables = {'sessions', 'photos', 'photo_analysis', 'clusters', 'photo_selections'}
+        expected_tables = {'sessions', 'photos', 'photo_selections'}
         assert expected_tables.issubset(tables), f"Missing tables: {expected_tables - tables}"
 
     def test_sessions_table_has_expected_columns(self, test_db):
@@ -87,7 +87,7 @@ class TestDatabase:
         expected_columns = {
             'id', 'session_id', 'file_path', 'filename', 'folder',
             'timestamp', 'file_size', 'width', 'height',
-            'camera_model', 'cluster_id',
+            'camera_model',
         }
         missing = expected_columns - columns
         assert not missing, f"photos table is missing columns: {missing}"
@@ -127,22 +127,29 @@ class TestDatabase:
         close_db()
     
     def test_init_db_creates_indexes(self, test_db):
-        """Test that init_db creates all required indexes."""
+        """Test that init_db creates the indexes the slim schema needs."""
         conn = get_db(test_db)
         cursor = conn.cursor()
-        
-        # Check that indexes exist
-        cursor.execute("""
-            SELECT name FROM sqlite_master 
+        cursor.execute(
+            """
+            SELECT name FROM sqlite_master
             WHERE type='index' AND name NOT LIKE 'sqlite_%'
-        """)
+            """
+        )
         indexes = {row[0] for row in cursor.fetchall()}
-        
-        # Should have multiple indexes
-        assert len(indexes) > 10, "Missing indexes"
-        assert 'idx_sessions_status' in indexes
-        assert 'idx_photos_session' in indexes
-        assert 'idx_photos_path' in indexes
+
+        required = {
+            'idx_sessions_status',
+            'idx_sessions_updated',
+            'idx_photos_session',
+            'idx_photos_timestamp',
+            'idx_photos_folder',
+            'idx_photos_path',
+            'idx_selections_session',
+            'idx_selections_category',
+        }
+        missing = required - indexes
+        assert not missing, f"Missing required indexes: {missing}"
     
     def test_foreign_keys_enabled(self, test_db):
         """Test that foreign keys are enabled."""
@@ -339,7 +346,6 @@ class TestSession:
         assert stats['total_photos'] == 100
         assert stats['reviewed_count'] == 25
         assert 'by_category' in stats
-        assert 'sampled_count' in stats
 
 
 class TestPhoto:

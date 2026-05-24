@@ -1,196 +1,80 @@
-# Quick Start Guide
+# Quick start
 
-## 🚀 Starting the Application
+## One-time setup
 
-### Best Options:
-
-**Want to see logs? Use the batch file:** ✨
-```bash
-start.bat
-```
-Opens two separate windows with clear logs for backend and frontend.
-
-**Quick start with auto-browser:**
-```bash
-python start.py
-```
-One command, but logs are interleaved in the same console.
-
-### Alternative Methods
-
-**Windows Batch File:**
-```bash
-start.bat
-```
-Opens two separate terminal windows (one for backend, one for frontend).
-
-**Quick Dev Mode:**
-```bash
-python dev.py
-```
-Lightweight launcher for rapid development cycles.
-
-**Manual (if you prefer full control):**
-```bash
-# Terminal 1
-cd backend
-venv\Scripts\activate
-python app.py
-
-# Terminal 2
-cd frontend
-npm run dev
-```
-
----
-
-## 📸 Using the Application
-
-### First Time Setup (One-time only)
-1. **Backend:**
-   ```bash
-   cd backend
-   python -m venv venv
-   venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
-
-2. **Frontend:**
-   ```bash
-   cd frontend
-   npm install
-   ```
-
-### Workflow
-
-1. **Start the app:** `python start.py`
-2. **Create a session:**
-   - Click "New Session"
-   - Enter a name
-   - Select your photo directory
-   - Click "Create"
-
-3. **Wait for analysis** (~2-3 minutes for 3,452 photos)
-   - Progress bar shows current phase
-   - Scans → Clusters → Analyzes → Samples
-   - Final result: ~500 photos to review
-
-4. **Review photos** using keyboard shortcuts:
-   - `←` `→` : Previous/Next photo
-   - `1` : Keep (must have)
-   - `2` : Maybe (good)
-   - `3` : Skip
-   - `4` : Flag for review
-   - `↑` `↓` : Navigate between clusters
-   - `C` : Toggle cluster panel
-   - `G` : Toggle grid view
-   - `Space` : Fullscreen
-   - `?` : Show all shortcuts
-
-5. **Export your selections:**
-   - Click "Export" button
-   - Select which categories to export
-   - Choose destination folder
-   - Click "Export Photos"
-   - Done! Photos are copied with manifest.json
-
----
-
-## 🎯 Features
-
-### Automatic Analysis
-- **Clustering**: Groups photos by time (~10 clusters)
-- **Blur Detection**: Identifies out-of-focus photos
-- **Face Detection**: Counts faces in each photo
-- **Duplicate Detection**: Groups similar/burst shots
-- **Quality Scoring**: 0-100 composite quality score
-- **Smart Sampling**: Selects best ~500 photos to review
-
-### Smart UI
-- **Cluster Navigation**: Jump between event phases
-- **Quality Indicators**: Visual badges for blur, faces, quality
-- **Similar Photo Groups**: Compare and choose best from bursts
-- **Filter Panel**: Hide blurry, show only faces, quality thresholds
-- **Sampled Filter**: Review only the AI-selected photos
-
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Key | Action |
-|-----|--------|
-| `←` `→` | Navigate photos |
-| `1` | Category: Keep |
-| `2` | Category: Maybe |
-| `3` | Category: Skip |
-| `4` | Category: Flag |
-| `↑` `↓` | Navigate clusters |
-| `PgUp` `PgDn` | Navigate clusters (alt) |
-| `C` | Toggle cluster panel |
-| `G` | Toggle grid view |
-| `Space` | Fullscreen mode |
-| `Esc` | Exit fullscreen |
-| `?` | Show help panel |
-
----
-
-## 🐛 Troubleshooting
-
-### Backend won't start
-```bash
+```powershell
 cd backend
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-```
 
-### Frontend won't start
-```bash
-cd frontend
+cd ..\frontend
 npm install
 ```
 
-### Port already in use
-- Backend (5000): Stop any other Flask apps
-- Frontend (5173): Stop any other Vite servers
-- Or edit port in `backend/app.py` and `frontend/vite.config.js`
+(Optional) Create a desktop shortcut: double-click
+`create_desktop_shortcut.bat` once.
 
-### Browser doesn't open
-Manually navigate to: http://localhost:5173
+## Launch
 
----
+Double-click **`start.bat`** (or the desktop shortcut). Two terminal
+windows open — leave them running — and a browser tab opens to
+http://localhost:5173 once the frontend is ready.
 
-## 📁 File Locations
+To stop: close the two terminal windows.
 
-- **Database**: `backend/wedding_photos.db`
-- **Thumbnails**: `.thumbnails/` (in project root)
-- **Exports**: `exports/` (or custom location you choose)
-- **Logs**: Console output from servers
+## Daily workflow
 
----
+1. **Pick a session** on the start screen (or click "New Session" and
+   enter a name + photo directory). On a new session the backend scans
+   the directory in the background; folders appear shortly.
+2. **Home page** — folder browser. Each card shows the folder name,
+   how many photos are tagged, and a category breakdown. Click one to
+   start reviewing.
+3. **Photo viewer** — tag with the keyboard:
 
-## 💡 Tips
+   | Key       | Action                |
+   |-----------|-----------------------|
+   | `←` `→`   | Previous / next photo |
+   | `Y`       | Yes                   |
+   | `N`       | No                    |
+   | `M`       | Maybe                 |
+   | `B`       | Bride                 |
+   | `G`       | Groom                 |
+   | `C`       | Common (both sides)   |
+   | `X`       | Clear category        |
+   | `R`       | Rotate 90°            |
+   | `Space`   | Fullscreen            |
+   | `T`       | Toggle thumbnail strip |
+   | `Esc`     | Back to folder browser |
+   | `?`       | Help                  |
 
-1. **First session takes time**: Analysis runs automatically on first session
-2. **Sampled filter is your friend**: Start by reviewing only the ~500 sampled photos
-3. **Use cluster navigation**: Jump between ceremony, reception, etc.
-4. **Grid view for overview**: Press `G` to see multiple photos at once
-5. **Keyboard is fastest**: Learn the shortcuts for rapid review
-6. **Export multiple times**: You can export different category combinations
+   Categories save instantly to the database and to localStorage as a
+   fallback.
 
----
+4. **Back** (`Esc` or the button) returns to the folder browser. Progress
+   bars update on return.
 
-## 🎉 Example Workflow
+5. **Export tags** — click the **📦 Tags** button. Download as JSON
+   (canonical) or CSV (`folder,filename,category`). No photo files are
+   copied; the file is your selections only.
 
-1. `python start.py` ← Start everything
-2. Create "John & Jane Wedding" session
-3. Wait 2-3 minutes for analysis ☕
-4. Click "Sampled Only" filter (review 500 instead of 3,452)
-5. Navigate with `←` `→`, categorize with `1-4`
-6. Use `↑` `↓` to jump between ceremony/reception/etc
-7. Export "Keep" and "Maybe" categories
-8. Share ~200-300 best photos with couple! 📸
+6. **Import tags** — same dialog. Upload a previously-exported file to
+   restore tags. Matches by `folder + filename`. Unmatched rows are
+   reported but never abort the import.
 
----
+## Troubleshooting
 
-**Need help?** Check the full documentation in the `docs/` folder!
+| Symptom | Try |
+|---|---|
+| Browser won't open | Manually go to http://localhost:5173 |
+| Both windows close instantly | Re-run `start.bat` from a terminal to see the error |
+| `'npm' is not recognized` | `start_frontend.cmd` activates `fnm` automatically; make sure `fnm` itself is on PATH, or add Node to your system PATH |
+| `Photo file not found` for every image | The source directory moved. Edit `remap_photo_paths.py` (OLD/NEW prefixes), run it, then refresh the browser |
+| Port already in use | `start.bat` aborts with a "ports in use" message — close any existing Wedding Photo Selector windows and retry |
+
+## Locations
+
+- Database: `backend/data/wedding_photos.db`
+- Thumbnail cache: `.thumbnails/`
+- Exported tag files: wherever your browser saves downloads

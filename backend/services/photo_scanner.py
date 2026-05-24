@@ -192,7 +192,6 @@ def _process_photo_file(session_id: str, file_path: Path) -> Optional[Photo]:
         width=exif_data['width'],
         height=exif_data['height'],
         camera_model=exif_data['camera_model'],
-        cluster_id=None
     )
     
     return photo
