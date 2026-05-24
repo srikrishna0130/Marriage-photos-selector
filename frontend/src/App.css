@@ -477,11 +477,16 @@ body {
 .photo-display-container {
   flex: 1;
   display: flex;
-  align-items: center;
+  /* IMPORTANT: stretch (not center) along the cross-axis so .photo-display
+     fills the full vertical space. With align-items: center, the inner
+     .photo-display would shrink to its content height, defeating the
+     ``max-height: 100%`` constraint on the <img> and causing tall photos
+     to overflow top + bottom. */
+  align-items: stretch;
   justify-content: center;
   position: relative;
   overflow: hidden;
-  min-height: 0; /* same trick — let .photo-image actually constrain to parent */
+  min-height: 0;
   background-color: #000;
 }
 
@@ -722,13 +727,21 @@ body {
 .photo-thumbnail-wrapper {
   position: relative;
   aspect-ratio: 1;
+  /* Center the thumbnail so portrait and landscape photos look balanced
+     inside the square slot. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background-color: #1f2937;
+  overflow: hidden;
 }
 
 .photo-thumbnail {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Show the entire photo in the thumbnail — ``cover`` was cropping the
+     left/right of landscape shots and the top/bottom of portrait shots. */
+  object-fit: contain;
 }
 
 .category-badge {

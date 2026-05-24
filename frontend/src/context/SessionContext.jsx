@@ -68,6 +68,15 @@ export const SessionProvider = ({ children }) => {
 
   const saveTimeoutRef = useRef(null);
   const filterRef = useRef(DEFAULT_FILTER);
+  // Last photo viewed per (session, folder) — used to restore the user's
+  // position when they reopen a folder. Stored as photoId rather than
+  // index so it survives filter changes / list reorderings.
+  const folderPositionsRef = useRef({});
+  // Mirror state into refs so savePosition (a useCallback with no deps on
+  // photos / currentFolder) can read the current values without going
+  // stale on every navigation.
+  const photosRef = useRef([]);
+  const currentFolderRef = useRef(null);
 
   const applyFilterState = useCallback((nextFilter) => {
     const normalized = normalizeFilter(nextFilter);
@@ -76,9 +85,59 @@ export const SessionProvider = ({ children }) => {
     return normalized;
   }, []);
 
+  // ----- Per-folder position persistence -----------------------------------
+  // The user's spec: "when I open the folder it should open from the last
+  // seen photo". Backend's sessions.last_position is per-session only; we
+  // need per-folder, so we cache a {folderKey -> photoId} map in
+  // localStorage. photoId beats index because indexes are unstable under
+  // filter changes.
+
+  const positionsStorageKey = useCallback(
+    (sessionId) => `${STORAGE_PREFIX}session_${sessionId}_folder_positions`,
+    [],
+  );
+
+  const readFolderPositions = useCallback((sessionId) => {
+    if (!sessionId) return {};
+    try {
+      const raw = localStorage.getItem(positionsStorageKey(sessionId));
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (err) {
+      console.error('Failed to read folder positions:', err);
+      return {};
+    }
+  }, [positionsStorageKey]);
+
+  const writeFolderPosition = useCallback((sessionId, folderKey, photoId) => {
+    if (!sessionId || !folderKey) return;
+    const map = { ...folderPositionsRef.current };
+    if (photoId == null) {
+      delete map[folderKey];
+    } else {
+      map[folderKey] = photoId;
+    }
+    folderPositionsRef.current = map;
+    try {
+      localStorage.setItem(positionsStorageKey(sessionId), JSON.stringify(map));
+    } catch (err) {
+      console.error('Failed to persist folder position:', err);
+    }
+  }, [positionsStorageKey]);
+
   const savePosition = useCallback(async (sessionId, photoIndex) => {
     if (!sessionId || photoIndex === undefined) return;
     try {
+      // Per-folder map by photo ID (the bit the user actually feels).
+      const folder = currentFolderRef.current;
+      const list = photosRef.current;
+      const photo = list?.[photoIndex];
+      if (folder?.key && photo?.id) {
+        writeFolderPosition(sessionId, folder.key, photo.id);
+      }
+
+      // Legacy per-session index, kept so the backend's last_position still
+      // reflects something sensible (and existing tests/integrations work).
       const storageKey = `${STORAGE_PREFIX}session_${sessionId}_position`;
       localStorage.setItem(
         storageKey,
@@ -96,7 +155,12 @@ export const SessionProvider = ({ children }) => {
     } catch (err) {
       console.error('Failed to save position:', err);
     }
-  }, []);
+  }, [writeFolderPosition]);
+
+  // Keep refs in sync with state so callbacks defined once can read the
+  // latest values without rebuilding their dependency list every render.
+  useEffect(() => { photosRef.current = photos; }, [photos]);
+  useEffect(() => { currentFolderRef.current = currentFolder; }, [currentFolder]);
 
   const loadFolders = useCallback(async (sessionId, activeFilter = filterRef.current) => {
     const data = await sessionAPI.listFolders(sessionId, activeFilter);
@@ -160,6 +224,7 @@ export const SessionProvider = ({ children }) => {
       const session = await sessionAPI.getSession(sessionId);
       const restoredFilter = readStoredFilter(sessionId);
       applyFilterState(restoredFilter);
+      folderPositionsRef.current = readFolderPositions(sessionId);
       setCurrentSession(session);
       setCurrentFolder(null);
       setPhotos([]);
@@ -172,7 +237,16 @@ export const SessionProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [applyFilterState, loadFolders]);
+  }, [applyFilterState, loadFolders, readFolderPositions]);
+
+  // Find the index of a previously-seen photo ID in a freshly-loaded list.
+  // Returns 0 when the photo isn't present anymore (e.g. filter changed,
+  // photo deleted).
+  const resolveRestoreIndex = (photos, savedPhotoId) => {
+    if (!savedPhotoId || !photos?.length) return 0;
+    const idx = photos.findIndex((p) => p.id === savedPhotoId);
+    return idx >= 0 ? idx : 0;
+  };
 
   const openFolder = useCallback(async (folder) => {
     if (!currentSession) return;
@@ -188,7 +262,8 @@ export const SessionProvider = ({ children }) => {
 
       setPhotos(merged);
       setCurrentFolder(folder);
-      setCurrentPhotoIndex(0);
+      const savedPhotoId = folderPositionsRef.current[folder?.key];
+      setCurrentPhotoIndex(resolveRestoreIndex(merged, savedPhotoId));
     } catch (err) {
       setError(err.message);
       throw err;
@@ -217,7 +292,8 @@ export const SessionProvider = ({ children }) => {
 
       setPhotos(merged);
       setCurrentFolder(allPhotosFolder);
-      setCurrentPhotoIndex(0);
+      const savedPhotoId = folderPositionsRef.current['__ALL__'];
+      setCurrentPhotoIndex(resolveRestoreIndex(merged, savedPhotoId));
     } catch (err) {
       setError(err.message);
       throw err;
