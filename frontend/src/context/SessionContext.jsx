@@ -77,6 +77,7 @@ export const SessionProvider = ({ children }) => {
   // stale on every navigation.
   const photosRef = useRef([]);
   const currentFolderRef = useRef(null);
+  const currentSessionRef = useRef(null);
 
   const applyFilterState = useCallback((nextFilter) => {
     const normalized = normalizeFilter(nextFilter);
@@ -161,6 +162,7 @@ export const SessionProvider = ({ children }) => {
   // latest values without rebuilding their dependency list every render.
   useEffect(() => { photosRef.current = photos; }, [photos]);
   useEffect(() => { currentFolderRef.current = currentFolder; }, [currentFolder]);
+  useEffect(() => { currentSessionRef.current = currentSession; }, [currentSession]);
 
   const loadFolders = useCallback(async (sessionId, activeFilter = filterRef.current) => {
     const data = await sessionAPI.listFolders(sessionId, activeFilter);
@@ -380,71 +382,126 @@ export const SessionProvider = ({ children }) => {
         ? { category: patch ?? null }
         : { ...patch };
 
-    try {
-      // Optimistically figure out the new (category, side) tuple for this
-      // photo so we can mirror it to localStorage and the in-memory list.
-      const target = photos.find((p) => p.id === photoId);
-      const currentCategory = target?.selection?.category ?? null;
-      const currentSide = target?.selection?.side ?? null;
+    // Resolve previous + next (category, side) tuple from refs so we do
+    // NOT depend on photos / currentFolder in the closure — otherwise
+    // this callback rebinds every render and React.memo on PhotoGrid
+    // items can't kick in.
+    const list = photosRef.current;
+    const target = list.find((p) => p.id === photoId);
+    if (!target) return false;
 
-      const nextCategory =
-        normalized.category === undefined ? currentCategory : normalized.category || null;
-      let nextSide =
-        normalized.side === undefined ? currentSide : normalized.side || null;
+    const prevCategory = target.selection?.category ?? null;
+    const prevSide = target.selection?.side ?? null;
 
-      // Decision and side are fully independent — no cross-clearing.
-      const finalCategory = nextCategory;
-      nextSide = nextSide || null;
+    const nextCategory =
+      normalized.category === undefined ? prevCategory : normalized.category || null;
+    const nextSide =
+      normalized.side === undefined ? prevSide : normalized.side || null;
 
-      if (currentSession) {
-        const storageKey = `${STORAGE_PREFIX}session_${currentSession.id}_categories`;
+    // No-op? skip the network round trip.
+    if (nextCategory === prevCategory && nextSide === prevSide) return true;
+
+    const session = currentSessionRef.current;
+    const folder = currentFolderRef.current;
+
+    // -------- Optimistic UI update (runs synchronously) -----------------
+    setPhotos((arr) =>
+      arr.map((p) =>
+        p.id === photoId
+          ? {
+              ...p,
+              selection: {
+                ...p.selection,
+                category: nextCategory,
+                side: nextSide,
+                is_reviewed: nextCategory !== null || nextSide !== null,
+              },
+            }
+          : p
+      )
+    );
+
+    // Mirror to localStorage so a refresh restores the same view.
+    if (session) {
+      try {
+        const storageKey = `${STORAGE_PREFIX}session_${session.id}_categories`;
         const existing = JSON.parse(localStorage.getItem(storageKey) || '{}');
-        if (finalCategory === null && nextSide === null) {
+        if (nextCategory === null && nextSide === null) {
           delete existing[photoId];
         } else {
           existing[photoId] = {
-            category: finalCategory,
+            category: nextCategory,
             side: nextSide,
             timestamp: new Date().toISOString(),
           };
         }
         localStorage.setItem(storageKey, JSON.stringify(existing));
+      } catch (err) {
+        console.error('Failed to cache category:', err);
       }
+    }
 
-      const body = {};
-      if (normalized.category !== undefined) body.category = normalized.category;
-      if (normalized.side !== undefined) body.side = normalized.side;
-      await photoAPI.updateCategory(photoId, body);
+    // Adjust the folder progress counter when the row's "tagged" state flips.
+    if (folder) {
+      const wasTagged = prevCategory !== null || prevSide !== null;
+      const isTagged = nextCategory !== null || nextSide !== null;
+      if (wasTagged !== isTagged) {
+        setFolders((prev) =>
+          prev.map((f) =>
+            f.key === folder.key
+              ? {
+                  ...f,
+                  reviewed: Math.max(
+                    0,
+                    Math.min(f.total, (f.reviewed || 0) + (isTagged ? 1 : -1))
+                  ),
+                }
+              : f
+          )
+        );
+      }
+    }
 
-      setPhotos((prev) =>
-        prev.map((p) =>
+    // -------- Fire-and-forget backend call ------------------------------
+    // Note: we deliberately don't ``await`` this. The UI already reflects
+    // the new state from the optimistic update above. Tagging is just
+    // typing — making the user wait for an HTTP round trip per key press
+    // makes the app feel sluggish (which is exactly what the user
+    // reported). On failure we surface the error and roll back.
+    const body = {};
+    if (normalized.category !== undefined) body.category = normalized.category;
+    if (normalized.side !== undefined) body.side = normalized.side;
+
+    photoAPI.updateCategory(photoId, body).catch((err) => {
+      console.error('Failed to persist category, reverting:', err);
+      // Roll the UI back to the previous values.
+      setPhotos((arr) =>
+        arr.map((p) =>
           p.id === photoId
             ? {
                 ...p,
                 selection: {
                   ...p.selection,
-                  category: finalCategory,
-                  side: nextSide,
-                  is_reviewed: finalCategory !== null || nextSide !== null,
+                  category: prevCategory,
+                  side: prevSide,
+                  is_reviewed: prevCategory !== null || prevSide !== null,
                 },
               }
             : p
         )
       );
-
-      // Refresh the current folder's progress optimistically.
-      if (currentFolder) {
-        const wasTagged = currentCategory !== null || currentSide !== null;
-        const isTagged = finalCategory !== null || nextSide !== null;
+      if (folder) {
+        const wasTagged = prevCategory !== null || prevSide !== null;
+        const isTagged = nextCategory !== null || nextSide !== null;
         if (wasTagged !== isTagged) {
           setFolders((prev) =>
             prev.map((f) =>
-              f.key === currentFolder.key
+              f.key === folder.key
                 ? {
                     ...f,
                     reviewed: Math.max(
                       0,
-                      Math.min(f.total, (f.reviewed || 0) + (isTagged ? 1 : -1))
+                      Math.min(f.total, (f.reviewed || 0) - (isTagged ? 1 : -1))
                     ),
                   }
                 : f
@@ -452,13 +509,11 @@ export const SessionProvider = ({ children }) => {
           );
         }
       }
-
-      return true;
-    } catch (err) {
       setError(err.message);
-      throw err;
-    }
-  }, [currentSession, currentFolder, photos]);
+    });
+
+    return true;
+  }, []);
 
   const clearSession = useCallback(() => {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
