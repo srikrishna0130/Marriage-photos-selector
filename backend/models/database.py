@@ -106,6 +106,7 @@ def init_db(db_path: Optional[str] = None, force: bool = False):
             status          TEXT DEFAULT 'created',
             total_photos    INTEGER DEFAULT 0,
             reviewed_count  INTEGER DEFAULT 0,
+            last_position   INTEGER DEFAULT 0,
             settings_json   TEXT
         )
     """)
@@ -266,7 +267,22 @@ def init_db(db_path: Optional[str] = None, force: bool = False):
         ON photo_selections(is_sampled)
     """)
     
+    # Lightweight migrations for older databases
+    _migrate_schema(conn)
+
     conn.commit()
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Apply lightweight, idempotent schema migrations for older databases."""
+    cursor = conn.cursor()
+
+    cursor.execute("PRAGMA table_info(sessions)")
+    session_cols = {row[1] for row in cursor.fetchall()}
+    if "last_position" not in session_cols:
+        cursor.execute(
+            "ALTER TABLE sessions ADD COLUMN last_position INTEGER DEFAULT 0"
+        )
 
 
 def get_db_stats(db_path: Optional[str] = None) -> dict:

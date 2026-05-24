@@ -36,11 +36,6 @@ describe('PhotoViewer', () => {
     timestamp: '2026-01-15T10:30:00Z',
     folder: 'ceremony',
     selection: { category: 'YES' },
-    analysis: {
-      is_blurry: false,
-      face_count: 3,
-      quality_score: 85.5,
-    },
   };
 
   it('renders photo with correct image URL', () => {
@@ -72,40 +67,6 @@ describe('PhotoViewer', () => {
     expect(screen.getByText('IMG_001.JPG')).toBeInTheDocument();
     expect(screen.getByText(/ceremony/)).toBeInTheDocument();
     expect(screen.getByText(/6 \/ 10/)).toBeInTheDocument();
-  });
-
-  it('shows quality indicators', () => {
-    render(
-      <PhotoViewer
-        photo={mockPhoto}
-        photoIndex={0}
-        totalPhotos={10}
-        onCategoryChange={vi.fn()}
-        onNavigate={vi.fn()}
-      />
-    );
-    
-    expect(screen.getByText(/3 faces/)).toBeInTheDocument();
-    expect(screen.getByText(/86/)).toBeInTheDocument(); // Quality score rounded
-  });
-
-  it('shows blurry warning when photo is blurry', () => {
-    const blurryPhoto = {
-      ...mockPhoto,
-      analysis: { ...mockPhoto.analysis, is_blurry: true },
-    };
-    
-    render(
-      <PhotoViewer
-        photo={blurryPhoto}
-        photoIndex={0}
-        totalPhotos={10}
-        onCategoryChange={vi.fn()}
-        onNavigate={vi.fn()}
-      />
-    );
-    
-    expect(screen.getByText(/Blurry/)).toBeInTheDocument();
   });
 
   it('calls onNavigate when navigation arrows clicked', () => {

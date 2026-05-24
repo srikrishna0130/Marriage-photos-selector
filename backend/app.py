@@ -1024,6 +1024,7 @@ def get_session_photos(session_id):
         cluster_id = request.args.get('cluster_id')
         sampled_only = request.args.get('sampled_only', 'false').lower() == 'true'
         category = request.args.get('category')
+        folder = request.args.get('folder')
         is_blurry = request.args.get('is_blurry')
         has_faces = request.args.get('has_faces')
         page = request.args.get('page', default=1, type=int)
@@ -1051,7 +1052,16 @@ def get_session_photos(session_id):
         if cluster_id and cluster_id != 'all':
             query += " AND p.cluster_id = ?"
             params.append(cluster_id)
-        
+
+        if folder is not None and folder != '':
+            # Match against the stored folder name verbatim. Use '__ROOT__'
+            # to explicitly request photos with no folder.
+            if folder == '__ROOT__':
+                query += " AND (p.folder IS NULL OR p.folder = '')"
+            else:
+                query += " AND p.folder = ?"
+                params.append(folder)
+
         if sampled_only:
             query += " AND ps.is_sampled = TRUE"
         
@@ -1118,6 +1128,78 @@ def get_session_photos(session_id):
     
     except Exception as e:
         logger.error(f"Error listing photos: {e}", exc_info=True)
+        return error_response('INTERNAL_ERROR', str(e), 500)
+
+
+@app.route('/api/sessions/<session_id>/folders', methods=['GET'])
+def get_session_folders(session_id):
+    """List source-image folders for a session with per-folder tagging progress.
+
+    Powers the "home page" folder browser that sits between the session list
+    and the photo viewer.
+    """
+    try:
+        session = get_session(session_id)
+        if session is None:
+            return error_response(
+                'NOT_FOUND', f'Session not found: {session_id}', 404
+            )
+
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(NULLIF(p.folder, ''), '__ROOT__') AS folder_key,
+                COUNT(*) AS total,
+                SUM(CASE WHEN ps.category IS NOT NULL THEN 1 ELSE 0 END) AS reviewed,
+                SUM(CASE WHEN ps.category = 'YES'    THEN 1 ELSE 0 END) AS yes_count,
+                SUM(CASE WHEN ps.category = 'NO'     THEN 1 ELSE 0 END) AS no_count,
+                SUM(CASE WHEN ps.category = 'MAYBE'  THEN 1 ELSE 0 END) AS maybe_count,
+                SUM(CASE WHEN ps.category = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
+                SUM(CASE WHEN ps.category = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
+                SUM(CASE WHEN ps.category = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
+                MIN(p.timestamp) AS first_taken,
+                MAX(p.timestamp) AS last_taken
+            FROM photos p
+            LEFT JOIN photo_selections ps ON ps.photo_id = p.id
+            WHERE p.session_id = ?
+            GROUP BY folder_key
+            ORDER BY folder_key
+            """,
+            (session_id,),
+        )
+
+        folders = []
+        for row in cursor.fetchall():
+            folder_key = row['folder_key']
+            folders.append({
+                'name': '' if folder_key == '__ROOT__' else folder_key,
+                'key': folder_key,
+                'total': row['total'] or 0,
+                'reviewed': row['reviewed'] or 0,
+                'first_taken': row['first_taken'],
+                'last_taken': row['last_taken'],
+                'by_category': {
+                    'YES':    row['yes_count']    or 0,
+                    'NO':     row['no_count']     or 0,
+                    'MAYBE':  row['maybe_count']  or 0,
+                    'BRIDE':  row['bride_count']  or 0,
+                    'GROOM':  row['groom_count']  or 0,
+                    'COMMON': row['common_count'] or 0,
+                },
+            })
+
+        total_photos = sum(f['total'] for f in folders)
+        total_reviewed = sum(f['reviewed'] for f in folders)
+
+        return success_response({
+            'folders': folders,
+            'total_photos': total_photos,
+            'total_reviewed': total_reviewed,
+        })
+    except Exception as e:
+        logger.error(f"Error listing folders: {e}", exc_info=True)
         return error_response('INTERNAL_ERROR', str(e), 500)
 
 

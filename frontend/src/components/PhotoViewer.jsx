@@ -3,10 +3,6 @@ import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
 import SaveStatusIndicator from './SaveStatusIndicator';
 import ExportDialog from './ExportDialog';
-import ClusterNavigator from './ClusterNavigator';
-import QualityIndicators from './QualityIndicators';
-import SimilarPhotoGroup from './SimilarPhotoGroup';
-import './ClusterNavigator.css';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useSession } from '../context/SessionContext';
@@ -16,22 +12,9 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
-  const [showClusterPanel, setShowClusterPanel] = useState(true);
   const [rotation, setRotation] = useState(0);
   const containerRef = useRef(null);
-  const { 
-    currentSession, 
-    savePosition, 
-    clusters, 
-    currentClusterId,
-    currentCluster,
-    goToCluster,
-    nextCluster,
-    prevCluster,
-    updateClusterName,
-    sampledOnly,
-    toggleSampledFilter
-  } = useSession();
+  const { currentSession, savePosition } = useSession();
 
   // Auto-save current position
   const { saveStatus, error: saveError } = useAutoSave(
@@ -116,14 +99,9 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     }
   };
 
-  // Keyboard navigation
   useKeyboardNav({
     onLeft: () => handleNavigate('prev'),
     onRight: () => handleNavigate('next'),
-    onUp: () => prevCluster(),
-    onDown: () => nextCluster(),
-    onPageUp: () => prevCluster(),
-    onPageDown: () => nextCluster(),
     onY: () => toggleCategory('YES'),
     onN: () => toggleCategory('NO'),
     onM: () => toggleCategory('MAYBE'),
@@ -132,7 +110,6 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     onC: () => toggleCategory('COMMON'),
     onX: handleClear,
     onR: handleRotate,
-    onP: () => setShowClusterPanel(!showClusterPanel),
     onSpace: toggleFullscreen,
     onEscape: exitFullscreen,
     onQuestionMark: () => setShowHelp(!showHelp),
@@ -172,16 +149,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   };
 
   return (
-    <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''} ${showClusterPanel ? 'with-cluster-panel' : ''}`} ref={containerRef}>
-      {/* Cluster Navigator Panel */}
-      <ClusterNavigator
-        clusters={clusters}
-        currentClusterId={currentClusterId}
-        onClusterSelect={goToCluster}
-        onClusterRename={updateClusterName}
-        isVisible={showClusterPanel && !isFullscreen}
-      />
-
+    <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''}`} ref={containerRef}>
       <div className="photo-viewer-main">
         <div className="photo-viewer-header">
           <div className="photo-info">
@@ -198,38 +166,12 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
               <span className="metadata-item">
                 📊 {photoIndex + 1} / {totalPhotos}
               </span>
-              {currentCluster && (
-                <span className="metadata-item cluster-indicator">
-                  🗂️ {currentCluster.display_name || currentCluster.auto_name}
-                </span>
-              )}
-              {photo.selection?.is_sampled && (
-                <span className="metadata-item sampled-indicator">
-                  ⭐ Sampled
-                </span>
-              )}
             </div>
           </div>
 
         <div className="header-actions">
           <SaveStatusIndicator status={saveStatus} error={saveError} />
-          
-          <button
-            className={`btn-toggle ${sampledOnly ? 'active' : ''}`}
-            onClick={toggleSampledFilter}
-            title="Toggle sampled photos filter"
-          >
-            ⭐ {sampledOnly ? 'Sampled Only' : 'All Photos'}
-          </button>
-          
-          <button
-            className="btn-toggle"
-            onClick={() => setShowClusterPanel(!showClusterPanel)}
-            title="Toggle cluster panel (P)"
-          >
-            🗂️ {showClusterPanel ? 'Hide' : 'Show'} Clusters
-          </button>
-          
+
           <button
             className="btn-export"
             onClick={() => setShowExportDialog(true)}
@@ -237,7 +179,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           >
             📦 Export
           </button>
-          
+
           <button
             className="btn-icon"
             onClick={toggleFullscreen}
@@ -298,26 +240,6 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           ›
         </button>
       </div>
-
-      {/* Cluster progress bar */}
-      {currentCluster && !isFullscreen && (
-        <div className="cluster-progress">
-          <div className="cluster-progress-label">
-            {currentCluster.display_name || currentCluster.auto_name}
-          </div>
-          <div className="cluster-progress-bar">
-            <div 
-              className="cluster-progress-fill"
-              style={{ 
-                width: `${((currentCluster.sampled_count || 0) / currentCluster.photo_count) * 100}%` 
-              }}
-            />
-          </div>
-          <div className="cluster-progress-stats">
-            {currentCluster.sampled_count || 0} / {currentCluster.photo_count} photos
-          </div>
-        </div>
-      )}
 
       <div className="photo-viewer-footer">
         <CategorySelector
@@ -402,21 +324,13 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
                   <kbd>←</kbd> <kbd>→</kbd>
                   <span>Previous / Next photo</span>
                 </div>
-                <div className="help-item">
-                  <kbd>↑</kbd> <kbd>↓</kbd>
-                  <span>Previous / Next cluster</span>
-                </div>
-                <div className="help-item">
-                  <kbd>PgUp</kbd> <kbd>PgDn</kbd>
-                  <span>Previous / Next cluster (alt)</span>
-                </div>
               </div>
-              
+
               <div className="help-section">
                 <h4>View Controls</h4>
                 <div className="help-item">
-                  <kbd>P</kbd>
-                  <span>Toggle cluster panel</span>
+                  <kbd>T</kbd>
+                  <span>Toggle thumbnail strip</span>
                 </div>
                 <div className="help-item">
                   <kbd>Space</kbd>
@@ -434,37 +348,6 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
             </div>
           </div>
         </div>
-      )}
-
-      {/* Quality Indicators - Enhanced */}
-      {photo.analysis && (
-        <QualityIndicators
-          isBlurry={photo.analysis.is_blurry}
-          blurScore={photo.analysis.blur_score}
-          faceCount={photo.analysis.face_count}
-          qualityScore={photo.analysis.quality_score}
-          uniquenessType={photo.analysis.uniqueness_type}
-          similarCount={photo.analysis.similar_count}
-          compact={false}
-        />
-      )}
-
-      {/* Similar Photo Group - if photo has similar photos */}
-      {photo.analysis?.similar_group_id && photo.similar_photos && photo.similar_photos.length > 0 && (
-        <SimilarPhotoGroup
-          photos={photo.similar_photos}
-          currentPhotoId={photo.id}
-          onSelect={(photoId) => {
-            // Find photo index and navigate to it
-            const photoIndex = photo.similar_photos.findIndex(p => p.id === photoId);
-            if (photoIndex !== -1) {
-              // This would require updating parent to navigate to specific photo
-              // For now, we'll just log it
-              console.log('Navigate to photo:', photoId);
-            }
-          }}
-          onCategoryChange={onCategoryChange}
-        />
       )}
 
       {/* Export Dialog */}

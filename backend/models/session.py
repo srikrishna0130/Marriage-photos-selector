@@ -114,9 +114,9 @@ def create_session(
     
     cursor.execute("""
         INSERT INTO sessions (
-            id, name, photo_dir, created_at, updated_at, 
-            status, total_photos, reviewed_count, settings_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, name, photo_dir, created_at, updated_at,
+            status, total_photos, reviewed_count, last_position, settings_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         session.id,
         session.name,

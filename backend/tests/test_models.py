@@ -54,6 +54,77 @@ class TestDatabase:
         
         expected_tables = {'sessions', 'photos', 'photo_analysis', 'clusters', 'photo_selections'}
         assert expected_tables.issubset(tables), f"Missing tables: {expected_tables - tables}"
+
+    def test_sessions_table_has_expected_columns(self, test_db):
+        """Schema guard: every column read/written by the Session model must exist.
+
+        This prevents drift where the model expects a column (e.g. ``last_position``)
+        but ``init_db`` forgets to create it, which only surfaces as a runtime
+        ``IndexError: No item with that key`` from sqlite3.Row lookups.
+        """
+        conn = get_db(test_db)
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(sessions)")
+        columns = {row[1] for row in cursor.fetchall()}
+
+        expected_columns = {
+            'id', 'name', 'photo_dir',
+            'created_at', 'updated_at',
+            'status',
+            'total_photos', 'reviewed_count', 'last_position',
+            'settings_json',
+        }
+        missing = expected_columns - columns
+        assert not missing, f"sessions table is missing columns: {missing}"
+
+    def test_photos_table_has_expected_columns(self, test_db):
+        """Schema guard for the photos table."""
+        conn = get_db(test_db)
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(photos)")
+        columns = {row[1] for row in cursor.fetchall()}
+
+        expected_columns = {
+            'id', 'session_id', 'file_path', 'filename', 'folder',
+            'timestamp', 'file_size', 'width', 'height',
+            'camera_model', 'cluster_id',
+        }
+        missing = expected_columns - columns
+        assert not missing, f"photos table is missing columns: {missing}"
+
+    def test_migration_adds_last_position_to_legacy_sessions(self, tmp_path):
+        """``init_db`` must transparently migrate older databases that pre-date
+        the ``last_position`` column. Simulates an existing DB created by an
+        earlier schema and verifies it is upgraded in place."""
+        import sqlite3
+        db_path = str(tmp_path / "legacy.db")
+
+        # Build a legacy sessions table without `last_position`.
+        legacy = sqlite3.connect(db_path)
+        legacy.execute("""
+            CREATE TABLE sessions (
+                id              TEXT PRIMARY KEY,
+                name            TEXT NOT NULL,
+                photo_dir       TEXT NOT NULL,
+                created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+                status          TEXT DEFAULT 'created',
+                total_photos    INTEGER DEFAULT 0,
+                reviewed_count  INTEGER DEFAULT 0,
+                settings_json   TEXT
+            )
+        """)
+        legacy.commit()
+        legacy.close()
+
+        close_db()
+        init_db(db_path)
+
+        conn = get_db(db_path)
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+        assert 'last_position' in cols, "init_db should migrate legacy DBs to add last_position"
+
+        close_db()
     
     def test_init_db_creates_indexes(self, test_db):
         """Test that init_db creates all required indexes."""
@@ -111,9 +182,30 @@ class TestSession:
         assert session.status == SessionStatus.CREATED
         assert session.total_photos == 0
         assert session.reviewed_count == 0
+        assert session.last_position == 0
         assert session.settings["target_sample_count"] == 500
         assert isinstance(session.created_at, datetime)
         assert isinstance(session.updated_at, datetime)
+
+    def test_last_position_round_trip(self, test_db):
+        """Regression test: ``last_position`` must persist through create →
+        update → re-read. Catches schema/model drift end-to-end."""
+        session = create_session("Test", "/path")
+        assert session.last_position == 0
+
+        updated = update_session(session.id, last_position=42)
+        assert updated is not None
+        assert updated.last_position == 42
+
+        # Force a fresh read from the database
+        reread = get_session(session.id)
+        assert reread is not None
+        assert reread.last_position == 42
+
+        # Also surfaced via list_sessions / to_dict
+        listed = list_sessions()
+        assert any(s.id == session.id and s.last_position == 42 for s in listed)
+        assert reread.to_dict()['last_position'] == 42
     
     def test_get_session(self, test_db):
         """Test retrieving a session by ID."""
