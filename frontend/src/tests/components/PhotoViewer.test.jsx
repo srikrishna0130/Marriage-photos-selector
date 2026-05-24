@@ -22,13 +22,6 @@ vi.mock('../../hooks/useKeyboardNav', () => ({
   useKeyboardNav: vi.fn(),
 }));
 
-vi.mock('../../hooks/useAutoSave', () => ({
-  useAutoSave: vi.fn(() => ({
-    saveStatus: 'idle',
-    error: null,
-  })),
-}));
-
 describe('PhotoViewer', () => {
   const mockPhoto = {
     id: '1',

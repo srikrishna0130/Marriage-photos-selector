@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
-import SaveStatusIndicator from './SaveStatusIndicator';
 import ExportDialog from './ExportDialog';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
-import { useAutoSave } from '../hooks/useAutoSave';
 import { useSession } from '../context/SessionContext';
 
 const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos, onBack, folderName }) => {
@@ -14,21 +12,7 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [rotation, setRotation] = useState(0);
   const containerRef = useRef(null);
-  const { currentSession, savePosition } = useSession();
-
-  // Auto-save current position
-  const { saveStatus, error: saveError } = useAutoSave(
-    async (position) => {
-      if (currentSession) {
-        await savePosition(currentSession.id, position);
-      }
-    },
-    photoIndex,
-    {
-      debounceMs: 2000,
-      enabled: !!currentSession,
-    }
-  );
+  const { currentSession } = useSession();
 
   useEffect(() => {
     setImageError(false);
@@ -178,8 +162,6 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           </div>
 
         <div className="header-actions">
-          <SaveStatusIndicator status={saveStatus} error={saveError} />
-
           <button
             className="btn-export"
             onClick={() => setShowExportDialog(true)}
