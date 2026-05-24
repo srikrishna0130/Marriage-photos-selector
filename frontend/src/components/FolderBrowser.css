@@ -1,0 +1,179 @@
+.folder-browser {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: linear-gradient(180deg, #1a1a2e 0%, #232342 100%);
+  color: #e5e7eb;
+}
+
+.folder-browser-header {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+  background: rgba(15, 15, 30, 0.6);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.folder-browser-title {
+  text-align: center;
+}
+
+.folder-browser-title h1 {
+  margin: 0;
+  font-size: 1.4rem;
+  color: #f3f4f6;
+}
+
+.folder-browser-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: #9ca3af;
+  word-break: break-all;
+}
+
+.folder-browser-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.folder-browser-summary {
+  padding: 20px 24px 0;
+}
+
+.summary-progress-bar {
+  height: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.summary-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+  transition: width 0.3s ease;
+}
+
+.summary-progress-label {
+  margin-top: 8px;
+  font-size: 0.9rem;
+  color: #d1d5db;
+  text-align: center;
+}
+
+.folder-browser-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  padding: 24px;
+}
+
+.folder-empty {
+  padding: 40px;
+  text-align: center;
+  color: #9ca3af;
+  grid-column: 1 / -1;
+}
+
+.folder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e5e7eb;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.folder-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, 0.6);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.folder-card.done {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.folder-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.folder-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-icon {
+  font-size: 1.2rem;
+}
+
+.folder-done-badge {
+  color: #22c55e;
+  font-weight: 700;
+}
+
+.folder-card-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.folder-progress-bar {
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.folder-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6366f1, #8b5cf6);
+  transition: width 0.3s ease;
+}
+
+.folder-card.done .folder-progress-fill {
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+}
+
+.folder-progress-label {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.folder-card-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cat-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cat-yes    { background: rgba(34, 197, 94, 0.18);  color: #86efac; }
+.cat-no     { background: rgba(239, 68, 68, 0.18);  color: #fca5a5; }
+.cat-maybe  { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.cat-bride  { background: rgba(236, 72, 153, 0.18); color: #f9a8d4; }
+.cat-groom  { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+.cat-common { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
+
+.folder-card-range {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}

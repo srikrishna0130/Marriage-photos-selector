@@ -75,6 +75,11 @@ export const sessionAPI = {
     const response = await apiClient.get(`/sessions/${sessionId}/analysis-progress`);
     return response.data;
   },
+
+  listFolders: async (sessionId) => {
+    const response = await apiClient.get(`/sessions/${sessionId}/folders`);
+    return response.data;
+  },
 };
 
 // Photo API
@@ -106,24 +111,6 @@ export const photoAPI = {
   },
 };
 
-// Cluster API
-export const clusterAPI = {
-  listClusters: async (sessionId) => {
-    const response = await apiClient.get(`/sessions/${sessionId}/clusters`);
-    return response.data;
-  },
-
-  updateClusterName: async (clusterId, name) => {
-    const response = await apiClient.put(`/clusters/${clusterId}`, { name });
-    return response.data;
-  },
-
-  getClusterPhotos: async (clusterId, params = {}) => {
-    const response = await apiClient.get(`/clusters/${clusterId}/photos`, { params });
-    return response.data;
-  },
-};
-
 // Export API
 export const exportAPI = {
   exportSession: async (sessionId, categories, outputDir) => {
@@ -145,6 +132,5 @@ export const exportAPI = {
 export default {
   session: sessionAPI,
   photo: photoAPI,
-  cluster: clusterAPI,
   export: exportAPI,
 };

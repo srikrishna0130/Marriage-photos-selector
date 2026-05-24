@@ -1,19 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import { SessionProvider, useSession } from './context/SessionContext';
 import SessionSelector from './components/SessionSelector';
+import FolderBrowser from './components/FolderBrowser';
 import PhotoViewer from './components/PhotoViewer';
 import PhotoGrid from './components/PhotoGrid';
+import ExportDialog from './components/ExportDialog';
 import './App.css';
+import './components/FolderBrowser.css';
 
 function AppContent() {
   const {
     currentSession,
+    folders,
+    currentFolder,
     photos,
     currentPhotoIndex,
     currentPhoto,
     loading,
     error,
     loadSession,
+    openFolder,
+    closeFolder,
     clearSession,
     nextPhoto,
     prevPhoto,
@@ -23,9 +30,9 @@ function AppContent() {
   } = useSession();
 
   const [showGrid, setShowGrid] = useState(true);
+  const [showExportDialog, setShowExportDialog] = useState(false);
 
   useEffect(() => {
-    // Check for previously active session
     const lastSessionId = localStorage.getItem('lastSessionId');
     if (lastSessionId) {
       loadSession(lastSessionId).catch((err) => {
@@ -49,16 +56,25 @@ function AppContent() {
     localStorage.removeItem('lastSessionId');
   };
 
-  const handleNavigate = (direction) => {
-    if (direction === 'next') {
-      nextPhoto();
-    } else if (direction === 'prev') {
-      prevPhoto();
+  const handleOpenFolder = async (folder) => {
+    try {
+      await openFolder(folder);
+    } catch (err) {
+      console.error('Failed to open folder:', err);
     }
   };
 
-  const handlePhotoClick = (index) => {
-    goToPhoto(index);
+  const handleBackToFolders = async () => {
+    try {
+      await closeFolder();
+    } catch (err) {
+      console.error('Failed to return to folder list:', err);
+    }
+  };
+
+  const handleNavigate = (direction) => {
+    if (direction === 'next') nextPhoto();
+    else if (direction === 'prev') prevPhoto();
   };
 
   const handleCategoryChange = async (photoId, category) => {
@@ -69,23 +85,19 @@ function AppContent() {
     }
   };
 
-  // Grid toggle shortcut (T key) — other shortcuts handled in PhotoViewer
+  // Toggle the thumbnail strip with `T`, but only when we are reviewing photos.
   useEffect(() => {
-    if (!currentSession) return;
-
+    if (!currentFolder) return;
     const handleKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-        return;
-      }
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        setShowGrid(!showGrid);
+        setShowGrid((g) => !g);
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSession, showGrid]);
+  }, [currentFolder]);
 
   if (loading) {
     return (
@@ -96,10 +108,41 @@ function AppContent() {
     );
   }
 
+  // 1) No session selected → session list
   if (!currentSession) {
     return <SessionSelector onSessionSelect={handleSessionSelect} />;
   }
 
+  // 2) Session selected but no folder open → folder browser ("home page")
+  if (!currentFolder) {
+    return (
+      <>
+        {error && (
+          <div className="error-banner">
+            <span>⚠️ {error}</span>
+            <button onClick={() => setError(null)}>×</button>
+          </div>
+        )}
+        <FolderBrowser
+          session={currentSession}
+          folders={folders}
+          onOpenFolder={handleOpenFolder}
+          onExitSession={handleExitSession}
+          onExport={() => setShowExportDialog(true)}
+        />
+        {showExportDialog && (
+          <ExportDialog
+            sessionId={currentSession.id}
+            sessionName={currentSession.name}
+            onClose={() => setShowExportDialog(false)}
+            onSuccess={() => setShowExportDialog(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  // 3) Folder open → photo viewer
   return (
     <div className="app-main">
       {error && (
@@ -117,6 +160,8 @@ function AppContent() {
             totalPhotos={photos.length}
             onCategoryChange={handleCategoryChange}
             onNavigate={handleNavigate}
+            onBack={handleBackToFolders}
+            folderName={currentFolder.name || '(root)'}
           />
         </div>
 
@@ -125,7 +170,7 @@ function AppContent() {
             <PhotoGrid
               photos={photos}
               currentIndex={currentPhotoIndex}
-              onPhotoClick={handlePhotoClick}
+              onPhotoClick={goToPhoto}
             />
           </div>
         )}

@@ -7,7 +7,7 @@ import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useAutoSave } from '../hooks/useAutoSave';
 import { useSession } from '../context/SessionContext';
 
-const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos }) => {
+const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos, onBack, folderName }) => {
   const [imageError, setImageError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -111,7 +111,15 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
     onX: handleClear,
     onR: handleRotate,
     onSpace: toggleFullscreen,
-    onEscape: exitFullscreen,
+    onEscape: () => {
+      if (document.fullscreenElement) {
+        exitFullscreen();
+      } else if (showHelp) {
+        setShowHelp(false);
+      } else if (onBack) {
+        onBack();
+      }
+    },
     onQuestionMark: () => setShowHelp(!showHelp),
     enabled: true,
   });
@@ -158,9 +166,9 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
               <span className="metadata-item">
                 📅 {formatDate(photo.timestamp)}
               </span>
-              {photo.folder && (
+              {(folderName || photo.folder) && (
                 <span className="metadata-item">
-                  📁 {photo.folder}
+                  📁 {folderName || photo.folder}
                 </span>
               )}
               <span className="metadata-item">
@@ -196,8 +204,8 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
           </button>
           <button
             className="btn-secondary close-btn"
-            onClick={() => window.history.back()}
-            title="Back to sessions"
+            onClick={() => (onBack ? onBack() : window.history.back())}
+            title="Back to folders"
           >
             ← Back
           </button>
