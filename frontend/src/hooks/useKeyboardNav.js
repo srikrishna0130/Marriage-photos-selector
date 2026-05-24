@@ -1,33 +1,57 @@
 import { useEffect, useCallback } from 'react';
 
 /**
- * useKeyboardNav - Handle keyboard navigation
- * 
- * Provides keyboard event handling for photo navigation,
- * category selection, rotation, and other actions.
- * 
- * @param {Object} options - Configuration options
- * @param {Function} options.onLeft - Handler for ← key
- * @param {Function} options.onRight - Handler for → key
- * @param {Function} options.onUp - Handler for ↑ key
- * @param {Function} options.onDown - Handler for ↓ key
- * @param {Function} options.onPageUp - Handler for PageUp key
- * @param {Function} options.onPageDown - Handler for PageDown key
- * @param {Function} options.onSpace - Handler for spacebar
- * @param {Function} options.onEscape - Handler for escape key
- * @param {Function} options.onY - Handler for 'y/Y' key (Yes)
- * @param {Function} options.onN - Handler for 'n/N' key (No)
- * @param {Function} options.onM - Handler for 'm/M' key (Maybe)
- * @param {Function} options.onB - Handler for 'b/B' key (Bride)
- * @param {Function} options.onG - Handler for 'g/G' key (Groom)
- * @param {Function} options.onC - Handler for 'c/C' key (Common)
- * @param {Function} options.onX - Handler for 'x/X' key (Clear)
- * @param {Function} options.onR - Handler for 'r/R' key (Rotate)
- * @param {Function} options.onT - Handler for 't/T' key (Toggle grid)
- * @param {Function} options.onP - Handler for 'p/P' key (Toggle panel)
- * @param {Function} options.onQuestionMark - Handler for '?' key (help)
- * @param {boolean} options.enabled - Enable/disable keyboard handling (default true)
+ * useKeyboardNav - global keyboard shortcuts for the photo viewer.
+ *
+ * Robustness notes:
+ *  - The listener is attached in the **capture** phase on ``window`` so we
+ *    fire before any browser-level features that intercept letter keys.
+ *    Firefox's Type-Ahead Find (``accessibility.typeaheadfind``), when
+ *    enabled, swallows printable characters and was eating R / B / G in
+ *    user reports.
+ *  - We match on both ``event.key`` and ``event.code``. ``code`` reflects
+ *    the physical key position (``KeyR``, ``KeyB``, etc.) and is layout-
+ *    independent — useful when ``key`` returns the wrong character or a
+ *    dead key on non-QWERTY layouts.
+ *  - On match we call both ``preventDefault()`` and ``stopPropagation()``.
  */
+
+// Map both event.key (lowercase) and event.code → canonical key id.
+const KEY_TO_CANONICAL = {
+  arrowleft: 'arrowleft',
+  arrowright: 'arrowright',
+  arrowup: 'arrowup',
+  arrowdown: 'arrowdown',
+  pageup: 'pageup',
+  pagedown: 'pagedown',
+  ' ': 'space',
+  spacebar: 'space',
+  escape: 'escape',
+  esc: 'escape',
+  '?': 'question',
+  y: 'y', n: 'n', m: 'm',
+  b: 'b', g: 'g', c: 'c',
+  x: 'x', r: 'r', t: 't', p: 'p',
+  delete: 'x',
+};
+
+const CODE_TO_CANONICAL = {
+  ArrowLeft: 'arrowleft',
+  ArrowRight: 'arrowright',
+  ArrowUp: 'arrowup',
+  ArrowDown: 'arrowdown',
+  PageUp: 'pageup',
+  PageDown: 'pagedown',
+  Space: 'space',
+  Escape: 'escape',
+  Slash: 'question', // Shift+/ produces '?' on most layouts
+  KeyY: 'y', KeyN: 'n', KeyM: 'm',
+  KeyB: 'b', KeyG: 'g', KeyC: 'c',
+  KeyX: 'x', KeyR: 'r', KeyT: 't', KeyP: 'p',
+  Delete: 'x',
+  Backspace: 'x',
+};
+
 export function useKeyboardNav({
   onLeft,
   onRight,
@@ -52,122 +76,46 @@ export function useKeyboardNav({
 }) {
   const handleKeyDown = useCallback(
     (event) => {
+      const target = event.target;
       const isInputField =
-        event.target?.tagName === 'INPUT' ||
-        event.target?.tagName === 'TEXTAREA' ||
-        event.target?.isContentEditable;
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (isInputField) return;
 
-      if (isInputField) {
-        return;
-      }
+      // Don't interfere with browser shortcuts (Ctrl, Alt, Meta).
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
 
-      // Don't interfere with browser shortcuts (Ctrl, Alt, Meta)
-      if (event.ctrlKey || event.altKey || event.metaKey) {
-        return;
-      }
+      // ``?`` requires Shift on most layouts and ``event.key`` already
+      // carries that, so check key first; otherwise prefer ``code`` (it
+      // is layout-independent and isn't intercepted by Type-Ahead Find).
+      const keyLower = (event.key || '').toLowerCase();
+      const canonical =
+        KEY_TO_CANONICAL[keyLower] ?? CODE_TO_CANONICAL[event.code] ?? null;
 
-      const key = event.key.toLowerCase();
+      const handlers = {
+        arrowleft: onLeft,
+        arrowright: onRight,
+        arrowup: onUp,
+        arrowdown: onDown,
+        pageup: onPageUp,
+        pagedown: onPageDown,
+        space: onSpace,
+        escape: onEscape,
+        question: onQuestionMark,
+        y: onY, n: onN, m: onM,
+        b: onB, g: onG, c: onC,
+        x: onX, r: onR, t: onT, p: onP,
+      };
 
-      switch (key) {
-        case 'arrowleft':
-          event.preventDefault();
-          onLeft?.();
-          break;
+      const handler = handlers[canonical];
+      if (!handler) return;
 
-        case 'arrowright':
-          event.preventDefault();
-          onRight?.();
-          break;
-
-        case 'arrowup':
-          event.preventDefault();
-          onUp?.();
-          break;
-
-        case 'arrowdown':
-          event.preventDefault();
-          onDown?.();
-          break;
-
-        case 'pageup':
-          event.preventDefault();
-          onPageUp?.();
-          break;
-
-        case 'pagedown':
-          event.preventDefault();
-          onPageDown?.();
-          break;
-
-        case ' ':
-          event.preventDefault();
-          onSpace?.();
-          break;
-
-        case 'escape':
-          event.preventDefault();
-          onEscape?.();
-          break;
-
-        case 'y':
-          event.preventDefault();
-          onY?.();
-          break;
-
-        case 'n':
-          event.preventDefault();
-          onN?.();
-          break;
-
-        case 'm':
-          event.preventDefault();
-          onM?.();
-          break;
-
-        case 'b':
-          event.preventDefault();
-          onB?.();
-          break;
-
-        case 'g':
-          event.preventDefault();
-          onG?.();
-          break;
-
-        case 'c':
-          event.preventDefault();
-          onC?.();
-          break;
-
-        case 'x':
-        case 'delete':
-          event.preventDefault();
-          onX?.();
-          break;
-
-        case 'r':
-          event.preventDefault();
-          onR?.();
-          break;
-
-        case 't':
-          event.preventDefault();
-          onT?.();
-          break;
-
-        case 'p':
-          event.preventDefault();
-          onP?.();
-          break;
-
-        case '?':
-          event.preventDefault();
-          onQuestionMark?.();
-          break;
-
-        default:
-          break;
-      }
+      // Cancel default + any other listeners (e.g. Type-Ahead Find).
+      event.preventDefault();
+      event.stopPropagation();
+      handler();
     },
     [onLeft, onRight, onUp, onDown, onPageUp, onPageDown,
      onSpace, onEscape, onY, onN, onM, onB, onG, onC,
@@ -176,11 +124,12 @@ export function useKeyboardNav({
 
   useEffect(() => {
     if (!enabled) return;
-
-    window.addEventListener('keydown', handleKeyDown);
-    
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    // Capture-phase listener so we run BEFORE in-page elements AND
+    // before browser accessibility features that consume letter keys.
+    const options = { capture: true };
+    window.addEventListener('keydown', handleKeyDown, options);
+    return () => window.removeEventListener('keydown', handleKeyDown, options);
   }, [enabled, handleKeyDown]);
 }
+
+export default useKeyboardNav;

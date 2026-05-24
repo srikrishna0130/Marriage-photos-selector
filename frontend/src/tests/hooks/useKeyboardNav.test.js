@@ -293,7 +293,7 @@ describe('useKeyboardNav', () => {
       const onLeft = vi.fn();
       renderHook(() => useKeyboardNav({ onLeft, enabled: true }));
 
-      expect(window.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+      expect(window.addEventListener).toHaveBeenCalledWith('keydown', expect.any(Function), { capture: true });
     });
 
     it('removes event listener on unmount', () => {
@@ -301,7 +301,7 @@ describe('useKeyboardNav', () => {
       const { unmount } = renderHook(() => useKeyboardNav({ onLeft }));
 
       unmount();
-      expect(window.removeEventListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+      expect(window.removeEventListener).toHaveBeenCalledWith('keydown', expect.any(Function), { capture: true });
     });
   });
 
