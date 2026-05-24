@@ -112,9 +112,14 @@ export function useKeyboardNav({
       const handler = handlers[canonical];
       if (!handler) return;
 
-      // Cancel default + any other listeners (e.g. Type-Ahead Find).
+      // Cancel default + immediately stop any other listeners on this
+      // target so Type-Ahead Find, Vimium-style extensions, in-page
+      // accesskeys, etc. don't also react to the same keystroke.
       event.preventDefault();
       event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === 'function') {
+        event.stopImmediatePropagation();
+      }
       handler();
     },
     [onLeft, onRight, onUp, onDown, onPageUp, onPageDown,
@@ -124,11 +129,19 @@ export function useKeyboardNav({
 
   useEffect(() => {
     if (!enabled) return;
-    // Capture-phase listener so we run BEFORE in-page elements AND
-    // before browser accessibility features that consume letter keys.
+    // Bind in the capture phase on **both** window and document. Some
+    // browser extensions (Vimium, SurfingKeys) and built-in features
+    // (Firefox Type-Ahead Find) attach their own capture-phase listeners
+    // — binding to both targets gives us two chances to fire first, and
+    // ``stopImmediatePropagation`` in the handler prevents the other
+    // listener on the same target from firing.
     const options = { capture: true };
     window.addEventListener('keydown', handleKeyDown, options);
-    return () => window.removeEventListener('keydown', handleKeyDown, options);
+    document.addEventListener('keydown', handleKeyDown, options);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, options);
+      document.removeEventListener('keydown', handleKeyDown, options);
+    };
   }, [enabled, handleKeyDown]);
 }
 
