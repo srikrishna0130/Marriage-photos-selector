@@ -5,7 +5,37 @@ import TagsDialog from './TagsDialog';
 import { useKeyboardNav } from '../hooks/useKeyboardNav';
 import { useSession } from '../context/SessionContext';
 
-const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPhotos, onBack, folderName }) => {
+const FILTER_LABELS = {
+  decision: {
+    YES: '✓ Yes',
+    NO: '✗ No',
+    MAYBE: '? Maybe',
+    UNTAGGED: 'Untagged',
+  },
+  side: {
+    BRIDE: '👰 Bride',
+    GROOM: '🤵 Groom',
+    COMMON: '💑 Common',
+    UNSIDED: 'Unsided',
+  },
+};
+
+const getActiveFilterLabels = (activeFilter = {}) => [
+  activeFilter.decision ? FILTER_LABELS.decision[activeFilter.decision] : null,
+  activeFilter.side ? FILTER_LABELS.side[activeFilter.side] : null,
+].filter(Boolean);
+
+const PhotoViewer = ({
+  photo,
+  onCategoryChange,
+  onNavigate,
+  photoIndex,
+  totalPhotos,
+  onBack,
+  folderName,
+  activeFilter,
+  currentFolder,
+}) => {
   const [imageError, setImageError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -158,6 +188,10 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
   };
 
   const imageUrl = photoAPI.getFullImageUrl(photo.id);
+  const activeFilterLabels = getActiveFilterLabels(activeFilter);
+  const locationLabel = currentFolder?.isAllPhotos
+    ? '📚 All photos'
+    : (folderName || photo.folder ? `📁 ${folderName || photo.folder}` : null);
 
   return (
     <div className={`photo-viewer ${isFullscreen ? 'fullscreen' : ''}`} ref={containerRef}>
@@ -169,11 +203,16 @@ const PhotoViewer = ({ photo, onCategoryChange, onNavigate, photoIndex, totalPho
               <span className="metadata-item">
                 📅 {formatDate(photo.timestamp)}
               </span>
-              {(folderName || photo.folder) && (
+              {locationLabel && (
                 <span className="metadata-item">
-                  📁 {folderName || photo.folder}
+                  {locationLabel}
                 </span>
               )}
+              {activeFilterLabels.map((label) => (
+                <span key={label} className="metadata-item metadata-filter">
+                  {label}
+                </span>
+              ))}
               <span className="metadata-item">
                 📊 {photoIndex + 1} / {totalPhotos}
               </span>

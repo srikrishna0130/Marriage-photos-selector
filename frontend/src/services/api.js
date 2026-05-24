@@ -21,6 +21,11 @@ apiClient.interceptors.response.use(
   }
 );
 
+const compactParams = (params = {}) =>
+  Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== null && value !== undefined)
+  );
+
 export const sessionAPI = {
   listSessions: async (params = {}) => {
     const response = await apiClient.get('/sessions', { params });
@@ -58,15 +63,22 @@ export const sessionAPI = {
     return response.data;
   },
 
-  listFolders: async (sessionId) => {
-    const response = await apiClient.get(`/sessions/${sessionId}/folders`);
+  listFolders: async (sessionId, filter = {}) => {
+    const response = await apiClient.get(`/sessions/${sessionId}/folders`, {
+      params: compactParams({
+        decision: filter.decision,
+        side: filter.side,
+      }),
+    });
     return response.data;
   },
 };
 
 export const photoAPI = {
   listPhotos: async (sessionId, params = {}) => {
-    const response = await apiClient.get(`/sessions/${sessionId}/photos`, { params });
+    const response = await apiClient.get(`/sessions/${sessionId}/photos`, {
+      params: compactParams(params),
+    });
     return response.data;
   },
 

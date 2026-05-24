@@ -177,3 +177,133 @@
   font-size: 0.75rem;
   color: #9ca3af;
 }
+
+
+.folder-filter-strip {
+  margin: 18px 24px 0;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(15, 15, 30, 0.45);
+}
+
+.filter-strip-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.filter-refreshing-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6366f1;
+  font-size: 0;
+  animation: filter-refresh-pulse 1s ease-in-out infinite;
+}
+
+@keyframes filter-refresh-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50%      { opacity: 1;    transform: scale(1.1); }
+}
+
+.folder-filter-strip.refreshing .filter-chips {
+  /* Subtle hint that data is in flight without disabling the chips —
+     keeps clicks responsive. */
+  opacity: 0.92;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.filter-row:first-of-type {
+  margin-top: 0;
+}
+
+.filter-row-label {
+  width: 76px;
+  flex: 0 0 auto;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chip {
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  cursor: pointer;
+  padding: 7px 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.filter-chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(129, 140, 248, 0.8);
+  background: rgba(99, 102, 241, 0.16);
+}
+
+.filter-chip.active {
+  border-color: #6366f1;
+  background: #6366f1;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(99, 102, 241, 0.28);
+}
+
+.all-photos-card {
+  border-color: rgba(129, 140, 248, 0.45);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.all-photos-card .folder-progress-fill {
+  background: linear-gradient(90deg, #38bdf8, #6366f1);
+}
+
+.all-photos-count {
+  font-size: 0.95rem;
+  color: #dbeafe;
+  font-weight: 600;
+}
+
+.folder-progress-label .muted,
+.all-photos-count .muted {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.folder-card.dimmed {
+  opacity: 0.48;
+}
+
+.folder-card.dimmed:hover {
+  opacity: 0.78;
+}
+
+@media (max-width: 700px) {
+  .filter-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .filter-row-label {
+    width: auto;
+  }
+}

@@ -12,17 +12,22 @@ function AppContent() {
   const {
     currentSession,
     folders,
+    folderSummary,
     currentFolder,
     photos,
     currentPhotoIndex,
     currentPhoto,
+    filter,
     loading,
+    refreshing,
     error,
     loadSession,
     loadFolders,
     openFolder,
+    openAllPhotos,
     closeFolder,
     clearSession,
+    setFilter,
     nextPhoto,
     prevPhoto,
     goToPhoto,
@@ -62,6 +67,14 @@ function AppContent() {
       await openFolder(folder);
     } catch (err) {
       console.error('Failed to open folder:', err);
+    }
+  };
+
+  const handleOpenAllPhotos = async () => {
+    try {
+      await openAllPhotos();
+    } catch (err) {
+      console.error('Failed to open all photos:', err);
     }
   };
 
@@ -127,7 +140,12 @@ function AppContent() {
         <FolderBrowser
           session={currentSession}
           folders={folders}
+          folderSummary={folderSummary}
+          filter={filter}
+          refreshing={refreshing}
+          setFilter={setFilter}
           onOpenFolder={handleOpenFolder}
+          onOpenAllPhotos={handleOpenAllPhotos}
           onExitSession={handleExitSession}
           onExport={() => setShowTagsDialog(true)}
         />
@@ -138,7 +156,7 @@ function AppContent() {
             onClose={() => setShowTagsDialog(false)}
             onImported={async () => {
               // Refresh folder progress so imported tags show up immediately.
-              try { await loadFolders(currentSession.id); } catch {}
+              try { await loadFolders(currentSession.id, filter); } catch {}
             }}
           />
         )}
@@ -165,7 +183,9 @@ function AppContent() {
             onCategoryChange={handleCategoryChange}
             onNavigate={handleNavigate}
             onBack={handleBackToFolders}
-            folderName={currentFolder.name || '(root)'}
+            folderName={currentFolder.isAllPhotos ? null : currentFolder.name || '(root)'}
+            activeFilter={filter}
+            currentFolder={currentFolder}
           />
         </div>
 

@@ -11,6 +11,37 @@ import { sessionAPI, photoAPI } from '../services/api';
 const SessionContext = createContext(null);
 
 const STORAGE_PREFIX = 'wedding_photo_selector_';
+const DEFAULT_FILTER = { decision: null, side: null };
+const VALID_DECISIONS = new Set(['YES', 'NO', 'MAYBE', 'UNTAGGED']);
+const VALID_SIDES = new Set(['BRIDE', 'GROOM', 'COMMON', 'UNSIDED']);
+
+const normalizeFilter = (value = {}) => ({
+  decision: VALID_DECISIONS.has(value.decision) ? value.decision : null,
+  side: VALID_SIDES.has(value.side) ? value.side : null,
+});
+
+const getFilterStorageKey = (sessionId) =>
+  `${STORAGE_PREFIX}session_${sessionId}_filter`;
+
+const readStoredFilter = (sessionId) => {
+  if (!sessionId || typeof localStorage === 'undefined') return DEFAULT_FILTER;
+  try {
+    const raw = localStorage.getItem(getFilterStorageKey(sessionId));
+    return raw ? normalizeFilter(JSON.parse(raw)) : DEFAULT_FILTER;
+  } catch (err) {
+    console.error('Failed to restore filter:', err);
+    return DEFAULT_FILTER;
+  }
+};
+
+const addFilterParams = (params, activeFilter) => {
+  const normalized = normalizeFilter(activeFilter);
+  return {
+    ...params,
+    ...(normalized.decision ? { decision: normalized.decision } : {}),
+    ...(normalized.side ? { side: normalized.side } : {}),
+  };
+};
 
 export const useSession = () => {
   const context = useContext(SessionContext);
@@ -23,13 +54,27 @@ export const useSession = () => {
 export const SessionProvider = ({ children }) => {
   const [currentSession, setCurrentSession] = useState(null);
   const [folders, setFolders] = useState([]);
+  const [folderSummary, setFolderSummary] = useState(null);
   const [currentFolder, setCurrentFolder] = useState(null);
   const [photos, setPhotos] = useState([]);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [filter, setFilterState] = useState(DEFAULT_FILTER);
   const [loading, setLoading] = useState(false);
+  // ``refreshing`` is for in-place updates (filter chip click, post-tag folder
+  // refresh) that should NOT swap the screen for a full-page spinner the way
+  // ``loading`` does. The FolderBrowser stays mounted; we just refetch.
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
   const saveTimeoutRef = useRef(null);
+  const filterRef = useRef(DEFAULT_FILTER);
+
+  const applyFilterState = useCallback((nextFilter) => {
+    const normalized = normalizeFilter(nextFilter);
+    filterRef.current = normalized;
+    setFilterState(normalized);
+    return normalized;
+  }, []);
 
   const savePosition = useCallback(async (sessionId, photoIndex) => {
     if (!sessionId || photoIndex === undefined) return;
@@ -53,10 +98,59 @@ export const SessionProvider = ({ children }) => {
     }
   }, []);
 
-  const loadFolders = useCallback(async (sessionId) => {
-    const data = await sessionAPI.listFolders(sessionId);
+  const loadFolders = useCallback(async (sessionId, activeFilter = filterRef.current) => {
+    const data = await sessionAPI.listFolders(sessionId, activeFilter);
     setFolders(data.folders || []);
+    setFolderSummary(data.summary || data.filter_summary || null);
     return data;
+  }, []);
+
+  const loadPhotosForFolder = useCallback(async (
+    sessionId,
+    folder,
+    activeFilter = filterRef.current
+  ) => {
+    const params = addFilterParams({ per_page: 5000 }, activeFilter);
+
+    if (!folder?.isAllPhotos) {
+      if (folder?.virtual) {
+        if (folder.category) params.category = folder.category;
+      } else if (folder?.key !== undefined && folder?.key !== null) {
+        params.folder = folder.key;
+      }
+    }
+
+    const photosData = await photoAPI.listPhotos(sessionId, params);
+
+    // Merge any locally-cached categories
+    const storageKey = `${STORAGE_PREFIX}session_${sessionId}_categories`;
+    let savedCategories = {};
+    try {
+      savedCategories = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    } catch (err) {
+      console.error('Failed to read cached categories:', err);
+    }
+
+    return (photosData.photos || []).map((photo) => {
+      const local = savedCategories[photo.id];
+      if (local) {
+        // Support both old shape (just a string) and new shape ({category, side}).
+        const localCat = typeof local === 'object' ? local.category : local;
+        const localSide = typeof local === 'object' ? local.side : null;
+        return {
+          ...photo,
+          selection: {
+            ...photo.selection,
+            category: localCat ?? photo.selection?.category ?? null,
+            side: localSide ?? photo.selection?.side ?? null,
+            is_reviewed:
+              (localCat ?? photo.selection?.category) != null ||
+              (localSide ?? photo.selection?.side) != null,
+          },
+        };
+      }
+      return photo;
+    });
   }, []);
 
   const loadSession = useCallback(async (sessionId) => {
@@ -64,11 +158,13 @@ export const SessionProvider = ({ children }) => {
       setLoading(true);
       setError(null);
       const session = await sessionAPI.getSession(sessionId);
+      const restoredFilter = readStoredFilter(sessionId);
+      applyFilterState(restoredFilter);
       setCurrentSession(session);
       setCurrentFolder(null);
       setPhotos([]);
       setCurrentPhotoIndex(0);
-      await loadFolders(sessionId);
+      await loadFolders(sessionId, restoredFilter);
       return session;
     } catch (err) {
       setError(err.message);
@@ -76,7 +172,7 @@ export const SessionProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [loadFolders]);
+  }, [applyFilterState, loadFolders]);
 
   const openFolder = useCallback(async (folder) => {
     if (!currentSession) return;
@@ -84,42 +180,11 @@ export const SessionProvider = ({ children }) => {
       setLoading(true);
       setError(null);
 
-      // A "virtual" folder is one of the synthetic entries the home page
-      // exposes alongside real disk folders — e.g. "All photos" or a
-      // tag-filter view ("Yes", "Bride", "Untagged"). They use the
-      // category query parameter instead of (or in addition to) folder.
-      const params = { per_page: 5000 };
-      if (folder.virtual) {
-        if (folder.category) params.category = folder.category;
-      } else {
-        params.folder = folder.key;
-      }
-
-      const photosData = await photoAPI.listPhotos(currentSession.id, params);
-
-      // Merge any locally-cached categories
-      const storageKey = `${STORAGE_PREFIX}session_${currentSession.id}_categories`;
-      const savedCategories = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      const merged = (photosData.photos || []).map((photo) => {
-        const local = savedCategories[photo.id];
-        if (local) {
-          // Support both old shape (just a string) and new shape ({category, side}).
-          const localCat = typeof local === 'object' ? local.category : local;
-          const localSide = typeof local === 'object' ? local.side : null;
-          return {
-            ...photo,
-            selection: {
-              ...photo.selection,
-              category: localCat ?? photo.selection?.category ?? null,
-              side: localSide ?? photo.selection?.side ?? null,
-              is_reviewed:
-                (localCat ?? photo.selection?.category) != null ||
-                (localSide ?? photo.selection?.side) != null,
-            },
-          };
-        }
-        return photo;
-      });
+      const merged = await loadPhotosForFolder(
+        currentSession.id,
+        folder,
+        filterRef.current
+      );
 
       setPhotos(merged);
       setCurrentFolder(folder);
@@ -130,7 +195,36 @@ export const SessionProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [currentSession]);
+  }, [currentSession, loadPhotosForFolder]);
+
+  const openAllPhotos = useCallback(async () => {
+    if (!currentSession) return;
+    const allPhotosFolder = {
+      key: '__ALL__',
+      name: 'All photos',
+      isAllPhotos: true,
+    };
+
+    try {
+      setLoading(true);
+      setError(null);
+
+      const merged = await loadPhotosForFolder(
+        currentSession.id,
+        allPhotosFolder,
+        filterRef.current
+      );
+
+      setPhotos(merged);
+      setCurrentFolder(allPhotosFolder);
+      setCurrentPhotoIndex(0);
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, [currentSession, loadPhotosForFolder]);
 
   const closeFolder = useCallback(async () => {
     setPhotos([]);
@@ -139,12 +233,44 @@ export const SessionProvider = ({ children }) => {
     if (currentSession) {
       // Refresh folder progress so any tagging done is reflected.
       try {
-        await loadFolders(currentSession.id);
+        await loadFolders(currentSession.id, filterRef.current);
       } catch (err) {
         console.error('Failed to refresh folder progress:', err);
       }
     }
   }, [currentSession, loadFolders]);
+
+  const setFilter = useCallback(async (partial) => {
+    const nextFilter = applyFilterState({ ...filterRef.current, ...partial });
+    if (!currentSession) return nextFilter;
+
+    try {
+      // NOTE: use ``refreshing`` instead of ``loading`` so App.jsx does not
+      // unmount the FolderBrowser and flash a full-page spinner on every
+      // chip click. Chips visually stay in place; only the per-folder
+      // numbers update when the fetch returns.
+      setRefreshing(true);
+      setError(null);
+      await loadFolders(currentSession.id, nextFilter);
+
+      if (currentFolder) {
+        const merged = await loadPhotosForFolder(
+          currentSession.id,
+          currentFolder,
+          nextFilter
+        );
+        setPhotos(merged);
+        setCurrentPhotoIndex(0);
+      }
+
+      return nextFilter;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setRefreshing(false);
+    }
+  }, [applyFilterState, currentSession, currentFolder, loadFolders, loadPhotosForFolder]);
 
   const nextPhoto = useCallback(() => {
     setCurrentPhotoIndex((prev) => {
@@ -262,11 +388,25 @@ export const SessionProvider = ({ children }) => {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     setCurrentSession(null);
     setFolders([]);
+    setFolderSummary(null);
     setCurrentFolder(null);
     setPhotos([]);
     setCurrentPhotoIndex(0);
+    applyFilterState(DEFAULT_FILTER);
     setError(null);
-  }, []);
+  }, [applyFilterState]);
+
+  useEffect(() => {
+    if (!currentSession) return;
+    try {
+      localStorage.setItem(
+        getFilterStorageKey(currentSession.id),
+        JSON.stringify(filter)
+      );
+    } catch (err) {
+      console.error('Failed to save filter:', err);
+    }
+  }, [currentSession?.id, filter]);
 
   useEffect(() => {
     return () => {
@@ -280,19 +420,24 @@ export const SessionProvider = ({ children }) => {
     // State
     currentSession,
     folders,
+    folderSummary,
     currentFolder,
     photos,
     currentPhotoIndex,
     currentPhoto,
+    filter,
     loading,
+    refreshing,
     error,
 
     // Actions
     loadSession,
     loadFolders,
     openFolder,
+    openAllPhotos,
     closeFolder,
     clearSession,
+    setFilter,
     nextPhoto,
     prevPhoto,
     goToPhoto,

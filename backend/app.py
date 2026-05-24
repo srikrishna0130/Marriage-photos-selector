@@ -48,10 +48,52 @@ thumbnail_generator = ThumbnailGenerator()
 
 VALID_DECISIONS = {'YES', 'NO', 'MAYBE'}
 VALID_SIDES = {'BRIDE', 'GROOM', 'COMMON'}
+FILTER_DECISIONS = VALID_DECISIONS | {'UNTAGGED'}
+FILTER_SIDES = VALID_SIDES | {'UNSIDED'}
 # Legacy: ``category`` originally meant either thing. Tag-file imports may
 # still send any of the six values via a single ``category`` field; we
 # route side-values into ``side`` when that happens.
 LEGACY_CATEGORIES = VALID_DECISIONS | VALID_SIDES
+
+
+def _optional_query_filter(name):
+    value = request.args.get(name)
+    if value in (None, '', 'all'):
+        return None
+    return value
+
+
+def _validated_selection_filters():
+    decision = _optional_query_filter('decision')
+    side = _optional_query_filter('side')
+
+    if decision is not None and decision not in FILTER_DECISIONS:
+        return None, None, error_response(
+            'VALIDATION_ERROR', f'Invalid decision: {decision}', 400
+        )
+    if side is not None and side not in FILTER_SIDES:
+        return None, None, error_response(
+            'VALIDATION_ERROR', f'Invalid side: {side}', 400
+        )
+    return decision, side, None
+
+
+def _selection_filter_clauses(decision, side, alias='ps'):
+    clauses = []
+    params = []
+    if decision == 'UNTAGGED':
+        clauses.append(f'{alias}.category IS NULL')
+    elif decision:
+        clauses.append(f'{alias}.category = ?')
+        params.append(decision)
+
+    if side == 'UNSIDED':
+        clauses.append(f'{alias}.side IS NULL')
+    elif side:
+        clauses.append(f'{alias}.side = ?')
+        params.append(side)
+
+    return clauses, params
 
 
 @app.teardown_appcontext
@@ -274,7 +316,7 @@ def update_session_position(session_id):
 
 @app.route('/api/sessions/<session_id>/photos', methods=['GET'])
 def get_session_photos(session_id):
-    """List photos in a session, optionally scoped to a folder/category."""
+    """List photos in a session, optionally scoped to filter params."""
     try:
         session = get_session(session_id)
         if session is None:
@@ -282,6 +324,9 @@ def get_session_photos(session_id):
 
         category = request.args.get('category')
         folder = request.args.get('folder')
+        decision, side, filter_error = _validated_selection_filters()
+        if filter_error:
+            return filter_error
         page = request.args.get('page', default=1, type=int)
         per_page = request.args.get('per_page', default=50, type=int)
         offset = (page - 1) * per_page
@@ -317,6 +362,11 @@ def get_session_photos(session_id):
             else:
                 query += " AND ps.category = ?"
                 params.append(category)
+
+        filter_clauses, filter_params = _selection_filter_clauses(decision, side)
+        for clause in filter_clauses:
+            query += f" AND {clause}"
+        params.extend(filter_params)
 
         count_query = f"SELECT COUNT(*) FROM ({query}) AS filtered"
         cursor.execute(count_query, params)
@@ -364,10 +414,18 @@ def get_session_folders(session_id):
         if session is None:
             return error_response('NOT_FOUND', f'Session not found: {session_id}', 404)
 
+        decision, side, filter_error = _validated_selection_filters()
+        if filter_error:
+            return filter_error
+        matching_clauses, matching_params = _selection_filter_clauses(decision, side)
+        matching_predicate = (
+            ' AND '.join(matching_clauses) if matching_clauses else '1 = 1'
+        )
+
         conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
-            """
+            f"""
             SELECT
                 COALESCE(NULLIF(p.folder, ''), '__ROOT__') AS folder_key,
                 COUNT(*) AS total,
@@ -378,6 +436,7 @@ def get_session_folders(session_id):
                 SUM(CASE WHEN ps.side     = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
                 SUM(CASE WHEN ps.side     = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
                 SUM(CASE WHEN ps.side     = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
+                SUM(CASE WHEN {matching_predicate} THEN 1 ELSE 0 END) AS matching,
                 MIN(p.timestamp) AS first_taken,
                 MAX(p.timestamp) AS last_taken
             FROM photos p
@@ -386,7 +445,7 @@ def get_session_folders(session_id):
             GROUP BY folder_key
             ORDER BY folder_key
             """,
-            (session_id,),
+            (*matching_params, session_id),
         )
 
         folders = []
@@ -397,6 +456,7 @@ def get_session_folders(session_id):
                 'key': folder_key,
                 'total': row['total'] or 0,
                 'reviewed': row['reviewed'] or 0,
+                'matching': row['matching'] or 0,
                 'first_taken': row['first_taken'],
                 'last_taken': row['last_taken'],
                 'by_category': {
@@ -411,10 +471,12 @@ def get_session_folders(session_id):
 
         total_photos = sum(f['total'] for f in folders)
         total_reviewed = sum(f['reviewed'] for f in folders)
+        total_matching = sum(f['matching'] for f in folders)
         return success_response({
             'folders': folders,
             'total_photos': total_photos,
             'total_reviewed': total_reviewed,
+            'total_matching': total_matching,
         })
     except Exception as e:
         logger.error(f"Error listing folders: {e}", exc_info=True)

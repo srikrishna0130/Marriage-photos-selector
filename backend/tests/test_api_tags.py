@@ -162,6 +162,130 @@ class TestPhotoCategoryFilter:
         assert [p['id'] for p in photos] == [p1.id]
 
 
+class TestFilterParams:
+    def test_photos_filters_by_decision_param(self, client, session_with_photos):
+        session, (p1, p2, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='GROOM', category='MAYBE')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?decision=YES')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+
+    def test_photos_filters_by_side_param(self, client, session_with_photos):
+        session, (p1, p2, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='GROOM', category='YES')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?side=BRIDE')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+
+    def test_photos_filters_by_decision_and_side(self, client, session_with_photos):
+        session, (p1, p2, p3) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='GROOM', category='YES')
+        _tag(client, p3.id, side='BRIDE', category='MAYBE')
+
+        resp = client.get(
+            f'/api/sessions/{session.id}/photos?decision=YES&side=BRIDE'
+        )
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+
+    def test_photos_filters_untagged_decision(self, client, session_with_photos):
+        session, (p1, p2, p3) = session_with_photos
+        _tag(client, p1.id, side='BRIDE')
+        _tag(client, p2.id, side='GROOM', category='YES')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?decision=UNTAGGED')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id, p3.id]
+
+    def test_photos_filters_unsided(self, client, session_with_photos):
+        session, (p1, p2, p3) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+
+        resp = client.get(f'/api/sessions/{session.id}/photos?side=UNSIDED')
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p2.id, p3.id]
+
+    def test_photos_combines_folder_and_decision(self, client, session_with_photos):
+        session, (p1, p2, p3) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='BRIDE', category='MAYBE')
+        _tag(client, p3.id, side='GROOM', category='YES')
+
+        resp = client.get(
+            f'/api/sessions/{session.id}/photos?folder=bride&decision=YES'
+        )
+        assert resp.status_code == 200
+        photos = resp.get_json()['data']['photos']
+        assert [p['id'] for p in photos] == [p1.id]
+        assert all(p['folder'] == 'bride' for p in photos)
+
+    def test_folders_without_filter_matching_equals_total(self, client, session_with_photos):
+        session, _ = session_with_photos
+
+        resp = client.get(f'/api/sessions/{session.id}/folders')
+        assert resp.status_code == 200
+        body = resp.get_json()['data']
+        assert body['total_matching'] == body['total_photos']
+        assert body['total_matching'] == sum(f['matching'] for f in body['folders'])
+        assert all(f['matching'] == f['total'] for f in body['folders'])
+
+    def test_folders_decision_matching_counts_yes(self, client, session_with_photos):
+        session, (p1, p2, _) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='BRIDE', category='MAYBE')
+
+        resp = client.get(f'/api/sessions/{session.id}/folders?decision=YES')
+        assert resp.status_code == 200
+        body = resp.get_json()['data']
+        by_key = {f['key']: f for f in body['folders']}
+        assert set(by_key) == {'bride', 'groom'}
+        assert (
+            by_key['bride']['matching']
+            == by_key['bride']['by_category']['YES']
+            == 1
+        )
+        assert (
+            by_key['groom']['matching']
+            == by_key['groom']['by_category']['YES']
+            == 0
+        )
+        assert body['total_matching'] == 1
+
+    def test_folders_matching_counts_intersection(self, client, session_with_photos):
+        session, (p1, p2, p3) = session_with_photos
+        _tag(client, p1.id, side='BRIDE', category='YES')
+        _tag(client, p2.id, side='GROOM', category='YES')
+        _tag(client, p3.id, side='BRIDE', category='YES')
+
+        resp = client.get(
+            f'/api/sessions/{session.id}/folders?decision=YES&side=BRIDE'
+        )
+        assert resp.status_code == 200
+        body = resp.get_json()['data']
+        by_key = {f['key']: f for f in body['folders']}
+        assert by_key['bride']['matching'] == 1
+        assert by_key['groom']['matching'] == 1
+        assert body['total_matching'] == 2
+
+    def test_folders_rejects_invalid_decision(self, client, session_with_photos):
+        session, _ = session_with_photos
+
+        resp = client.get(f'/api/sessions/{session.id}/folders?decision=BOGUS')
+        assert resp.status_code == 400
+        body = resp.get_json()
+        assert body['error']['code'] == 'VALIDATION_ERROR'
+
+
 class TestTagsExport:
     def test_exports_json_with_side_and_category(self, client, session_with_photos):
         session, (p1, _, _) = session_with_photos

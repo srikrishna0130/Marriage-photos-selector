@@ -457,6 +457,15 @@ body {
   gap: 0.25rem;
 }
 
+
+.metadata-filter {
+  border: 1px solid rgba(99, 102, 241, 0.5);
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  padding: 0.15rem 0.5rem;
+}
+
 .photo-display-container {
   flex: 1;
   display: flex;
