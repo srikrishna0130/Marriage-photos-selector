@@ -1,7 +1,31 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { photoAPI } from '../services/api';
 
+const BADGES = {
+  YES:    { label: 'Yes',    color: '#22c55e', emoji: '✓' },
+  NO:     { label: 'No',     color: '#ef4444', emoji: '✗' },
+  MAYBE:  { label: 'Maybe',  color: '#f59e0b', emoji: '?' },
+  BRIDE:  { label: 'Bride',  color: '#ec4899', emoji: '👰' },
+  GROOM:  { label: 'Groom',  color: '#3b82f6', emoji: '🤵' },
+  COMMON: { label: 'Common', color: '#8b5cf6', emoji: '💑' },
+};
+
 const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
+  const activeRef = useRef(null);
+
+  // Keep the active thumbnail in view as the user navigates. Run after
+  // paint so the DOM reflects the new ``active`` class before scrolling.
+  // (JSDOM doesn't implement scrollIntoView, hence the type check.)
+  useEffect(() => {
+    const node = activeRef.current;
+    if (!node || typeof node.scrollIntoView !== 'function') return;
+    node.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: 'smooth',
+    });
+  }, [currentIndex]);
+
   if (!photos || photos.length === 0) {
     return (
       <div className="photo-grid-empty">
@@ -9,15 +33,6 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
       </div>
     );
   }
-
-  const BADGES = {
-    YES:    { label: 'Yes',    color: '#22c55e', emoji: '✓' },
-    NO:     { label: 'No',     color: '#ef4444', emoji: '✗' },
-    MAYBE:  { label: 'Maybe',  color: '#f59e0b', emoji: '?' },
-    BRIDE:  { label: 'Bride',  color: '#ec4899', emoji: '👰' },
-    GROOM:  { label: 'Groom',  color: '#3b82f6', emoji: '🤵' },
-    COMMON: { label: 'Common', color: '#8b5cf6', emoji: '💑' },
-  };
 
   return (
     <div className="photo-grid">
@@ -33,6 +48,7 @@ const PhotoGrid = ({ photos, currentIndex, onPhotoClick }) => {
           return (
             <div
               key={photo.id}
+              ref={isActive ? activeRef : null}
               className={`photo-grid-item ${isActive ? 'active' : ''}`}
               onClick={() => onPhotoClick(index)}
               title={photo.filename}
