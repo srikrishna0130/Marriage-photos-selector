@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
 import TagsDialog from './TagsDialog';
@@ -76,7 +76,56 @@ const PhotoViewer = ({
   const [showTagsDialog, setShowTagsDialog] = useState(false);
   const [rotation, setRotation] = useState(0);
   const containerRef = useRef(null);
+  const photoDisplayRef = useRef(null);
+  const imgRef = useRef(null);
   const { currentSession } = useSession();
+
+  // When the image is rotated 90° or 270° its layout box stays the same but
+  // its visual content needs the swapped dimensions to fit, so a landscape
+  // photo overflows top/bottom. We measure the container and the image's
+  // displayed size, then add a uniform scale to the CSS transform so the
+  // rotated bounding box fits.
+  const applyRotationTransform = useCallback(() => {
+    const img = imgRef.current;
+    const wrapper = photoDisplayRef.current;
+    if (!img || !wrapper) return;
+
+    const cw = wrapper.clientWidth;
+    const ch = wrapper.clientHeight;
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+
+    if (!cw || !ch || !iw || !ih) {
+      img.style.transform = rotation ? `rotate(${rotation}deg)` : '';
+      return;
+    }
+
+    // ``object-fit: contain`` displays the image at this scale at 0°.
+    const baseScale = Math.min(cw / iw, ch / ih, 1);
+    const displayedW = iw * baseScale;
+    const displayedH = ih * baseScale;
+
+    let extra = 1;
+    if (rotation === 90 || rotation === 270) {
+      // After a quarter rotation the bounding box becomes
+      // displayedH × displayedW; shrink it to fit cw × ch.
+      extra = Math.min(cw / displayedH, ch / displayedW, 1);
+    }
+
+    img.style.transform = `rotate(${rotation}deg) scale(${extra})`;
+  }, [rotation]);
+
+  // Run the layout calculation after every paint that could affect it.
+  useLayoutEffect(() => {
+    applyRotationTransform();
+  }, [applyRotationTransform, photo, isFullscreen]);
+
+  // Recompute on window resize / fullscreen change.
+  useEffect(() => {
+    const onResize = () => applyRotationTransform();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [applyRotationTransform]);
 
   // Restore (or default to 0) the rotation whenever the active photo changes.
   useEffect(() => {
@@ -305,7 +354,7 @@ const PhotoViewer = ({
           ‹
         </button>
 
-        <div className="photo-display">
+        <div className="photo-display" ref={photoDisplayRef}>
           {imageError ? (
             <div className="photo-error">
               <p>Failed to load image</p>
@@ -313,11 +362,12 @@ const PhotoViewer = ({
             </div>
           ) : (
             <img
+              ref={imgRef}
               src={imageUrl}
               alt={photo.filename}
               onError={() => setImageError(true)}
+              onLoad={applyRotationTransform}
               className="photo-image"
-              style={{ transform: rotation ? `rotate(${rotation}deg)` : undefined }}
             />
           )}
         </div>
