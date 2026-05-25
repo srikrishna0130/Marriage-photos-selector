@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { photoAPI } from '../services/api';
 import CategorySelector from './CategorySelector';
 import TagsDialog from './TagsDialog';
@@ -25,6 +25,40 @@ const getActiveFilterLabels = (activeFilter = {}) => [
   activeFilter.side ? FILTER_LABELS.side[activeFilter.side] : null,
 ].filter(Boolean);
 
+// Rotation is purely a viewer-side preference (the file on disk is never
+// rewritten), so we persist it in localStorage keyed by session + photo.
+// Survives navigation, folder switches, and page reloads.
+const ROTATIONS_STORAGE_PREFIX = 'wedding_photo_selector_session_';
+const ROTATIONS_STORAGE_SUFFIX = '_rotations';
+const rotationsKey = (sessionId) =>
+  `${ROTATIONS_STORAGE_PREFIX}${sessionId}${ROTATIONS_STORAGE_SUFFIX}`;
+
+const readRotations = (sessionId) => {
+  if (!sessionId || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(rotationsKey(sessionId));
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeRotation = (sessionId, photoId, degrees) => {
+  if (!sessionId || !photoId || typeof localStorage === 'undefined') return;
+  try {
+    const map = readRotations(sessionId);
+    if (!degrees) {
+      delete map[photoId];
+    } else {
+      map[photoId] = degrees;
+    }
+    localStorage.setItem(rotationsKey(sessionId), JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+};
+
 const PhotoViewer = ({
   photo,
   onCategoryChange,
@@ -44,10 +78,16 @@ const PhotoViewer = ({
   const containerRef = useRef(null);
   const { currentSession } = useSession();
 
+  // Restore (or default to 0) the rotation whenever the active photo changes.
   useEffect(() => {
     setImageError(false);
-    setRotation(0);
-  }, [photo]);
+    if (!photo || !currentSession) {
+      setRotation(0);
+      return;
+    }
+    const stored = readRotations(currentSession.id)[photo.id];
+    setRotation(typeof stored === 'number' ? stored : 0);
+  }, [photo, currentSession]);
 
   // Handle fullscreen changes
   useEffect(() => {
@@ -83,9 +123,15 @@ const PhotoViewer = ({
     }
   };
 
-  const handleRotate = () => {
-    setRotation((prev) => (prev + 90) % 360);
-  };
+  const handleRotate = useCallback(() => {
+    setRotation((prev) => {
+      const next = (prev + 90) % 360;
+      if (photo && currentSession) {
+        writeRotation(currentSession.id, photo.id, next);
+      }
+      return next;
+    });
+  }, [photo, currentSession]);
 
   const handleClear = () => {
     if (photo) {
