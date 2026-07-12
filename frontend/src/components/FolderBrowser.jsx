@@ -8,6 +8,14 @@ const DECISION_FILTERS = [
   { value: 'MAYBE', label: '? Maybe' },
 ];
 
+const TAG_FILTERS = [
+  { value: null, label: 'All' },
+  { value: 'UNSIDED', label: 'No tag' },
+  { value: 'BRIDE', label: '👰 Bride' },
+  { value: 'GROOM', label: '🤵 Groom' },
+  { value: 'COMMON', label: '💑 Common' },
+];
+
 const toNumber = (value, fallback = 0) => {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
@@ -73,7 +81,7 @@ const aggregateCounts = (folders) => {
     const groom = getCount(sides, 'GROOM');
     const common = getCount(sides, 'COMMON');
 
-    decision.ALL += total;
+    decision.ALL += getCount(decisions, null, total);
     decision.YES += yes;
     decision.NO += no;
     decision.MAYBE += maybe;
@@ -83,7 +91,7 @@ const aggregateCounts = (folders) => {
       Math.max(0, total - yes - no - maybe)
     );
 
-    side.ALL += total;
+    side.ALL += getCount(sides, null, total);
     side.BRIDE += bride;
     side.GROOM += groom;
     side.COMMON += common;
@@ -152,7 +160,7 @@ const FolderBrowser = ({
   session,
   folders,
   folderSummary,
-  filter = { decision: null, side: null },
+  filter = { decision: [], side: [] },
   refreshing = false,
   setFilter,
   onOpenFolder,
@@ -160,11 +168,17 @@ const FolderBrowser = ({
   onExitSession,
   onExport,
 }) => {
+  // Filters are multi-select (OR within a dimension). Accept arrays, but
+  // also tolerate the legacy scalar/null shape so callers/tests passing a
+  // single value keep working.
+  const toArray = (value) =>
+    Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
   const activeFilter = {
-    decision: filter?.decision ?? null,
-    side: filter?.side ?? null,
+    decision: toArray(filter?.decision),
+    side: toArray(filter?.side),
   };
-  const filterActive = activeFilter.decision !== null || activeFilter.side !== null;
+  const filterActive =
+    activeFilter.decision.length > 0 || activeFilter.side.length > 0;
   const summary = summarizeFolders(folders, folderSummary);
   const totalPhotos = summary.total;
   const matchingPhotos = summary.matching;
@@ -185,15 +199,28 @@ const FolderBrowser = ({
 
   const handleFilterClick = (dimension, value) => {
     const current = activeFilter[dimension];
-    setFilter?.({ [dimension]: value === null || current === value ? null : value });
+    // The "All" chip (value === null) clears every selection in this row.
+    if (value === null) {
+      setFilter?.({ [dimension]: [] });
+      return;
+    }
+    // Otherwise toggle the clicked value in/out of the OR set.
+    const next = current.includes(value)
+      ? current.filter((v) => v !== value)
+      : [...current, value];
+    setFilter?.({ [dimension]: next });
   };
 
-  const renderFilterRow = (dimension, label, chips, counts) => (
-    <div className="filter-row" aria-label={`${label} filters`}>
+  const renderFilterRow = (dimension, label, chips, counts, ariaLabel = `${label} filters`) => (
+    <div className="filter-row" aria-label={ariaLabel}>
       <span className="filter-row-label">{label}</span>
       <div className="filter-chips">
         {chips.map((chip) => {
-          const isActive = activeFilter[dimension] === chip.value;
+          const values = activeFilter[dimension];
+          // "All" is active only when nothing is selected; value chips are
+          // active when present in the OR set (so several can be active).
+          const isActive =
+            chip.value === null ? values.length === 0 : values.includes(chip.value);
           const count = getCount(counts, chip.value, chip.value === null ? totalPhotos : 0);
           return (
             <button
@@ -263,6 +290,7 @@ const FolderBrowser = ({
           {refreshing && <span className="filter-refreshing-dot" aria-label="Updating">●</span>}
         </div>
         {renderFilterRow('decision', 'Decision', DECISION_FILTERS, summary.decisionCounts)}
+        {renderFilterRow('side', 'Tags', TAG_FILTERS, summary.sideCounts, 'Tag filters')}
       </section>
 
       <main className="folder-browser-grid">

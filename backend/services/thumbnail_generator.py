@@ -42,10 +42,15 @@ class ThumbnailGenerator:
     def _calculate_file_hash(self, image_path: Path) -> str:
         """
         Calculate SHA256 hash of image file.
-        
+
+        NOTE: This reads the whole file, so it is intentionally **not** used
+        to compute thumbnail cache keys (see ``_get_thumbnail_path``). It is
+        retained as a content-fingerprint helper for callers/tests that want
+        a true content hash.
+
         Args:
             image_path: Path to image file
-            
+
         Returns:
             Hex digest of file hash
         """
@@ -59,16 +64,33 @@ class ThumbnailGenerator:
     def _get_thumbnail_path(self, image_path: Path) -> Path:
         """
         Get cached thumbnail path for an image.
-        
+
+        The cache key is derived from the file's *identity* — its resolved
+        path, size and modification time — rather than a hash of its
+        contents. Hashing multi-megabyte originals on every single
+        thumbnail request (even cache hits) was the dominant cost when
+        serving a strip/grid of photos, and after an idle period — when the
+        OS file cache has gone cold — re-reading dozens of originals just to
+        compute cache keys is what made the viewer take ~a minute to advance.
+        A ``stat()`` is effectively free, and size + mtime still change
+        whenever the underlying file is edited or replaced, so the cache is
+        still invalidated correctly.
+
         Args:
             image_path: Path to original image
-            
+
         Returns:
             Path to cached thumbnail
         """
-        file_hash = self._calculate_file_hash(image_path)
-        thumbnail_filename = f"{file_hash}.jpg"
-        return self.cache_dir / thumbnail_filename
+        try:
+            stat = image_path.stat()
+            identity = f"{image_path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}"
+        except OSError:
+            # Fall back to just the path if the file can't be stat-ed; the
+            # caller checks existence before generating, so this is rare.
+            identity = str(image_path)
+        key = hashlib.sha256(identity.encode('utf-8')).hexdigest()
+        return self.cache_dir / f"{key}.jpg"
     
     def generate_thumbnail(self, image_path: Path) -> Optional[Path]:
         """

@@ -6,18 +6,32 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { sessionAPI, photoAPI } from '../services/api';
+import { sessionAPI, photoAPI, serializeFilterValue } from '../services/api';
 
 const SessionContext = createContext(null);
 
 const STORAGE_PREFIX = 'wedding_photo_selector_';
-const DEFAULT_FILTER = { decision: null, side: null };
+// Filters are multi-select: each dimension holds a list of values combined
+// with OR (e.g. decision ['YES','MAYBE'] means "Yes OR Maybe"). An empty
+// list means "no filter on this dimension".
+const DEFAULT_FILTER = { decision: [], side: [] };
 const VALID_DECISIONS = new Set(['YES', 'NO', 'MAYBE', 'UNTAGGED']);
 const VALID_SIDES = new Set(['BRIDE', 'GROOM', 'COMMON', 'UNSIDED']);
 
+// Coerce a stored/legacy filter value (scalar, null, or array) into a
+// de-duplicated array, keeping only values valid for that dimension.
+const toFilterList = (value, valid) => {
+  const raw = Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
+  const out = [];
+  for (const item of raw) {
+    if (valid.has(item) && !out.includes(item)) out.push(item);
+  }
+  return out;
+};
+
 const normalizeFilter = (value = {}) => ({
-  decision: VALID_DECISIONS.has(value.decision) ? value.decision : null,
-  side: VALID_SIDES.has(value.side) ? value.side : null,
+  decision: toFilterList(value.decision, VALID_DECISIONS),
+  side: toFilterList(value.side, VALID_SIDES),
 });
 
 const getFilterStorageKey = (sessionId) =>
@@ -36,10 +50,12 @@ const readStoredFilter = (sessionId) => {
 
 const addFilterParams = (params, activeFilter) => {
   const normalized = normalizeFilter(activeFilter);
+  const decision = serializeFilterValue(normalized.decision);
+  const side = serializeFilterValue(normalized.side);
   return {
     ...params,
-    ...(normalized.decision ? { decision: normalized.decision } : {}),
-    ...(normalized.side ? { side: normalized.side } : {}),
+    ...(decision ? { decision } : {}),
+    ...(side ? { side } : {}),
   };
 };
 
@@ -164,8 +180,12 @@ export const SessionProvider = ({ children }) => {
   useEffect(() => { currentFolderRef.current = currentFolder; }, [currentFolder]);
   useEffect(() => { currentSessionRef.current = currentSession; }, [currentSession]);
 
-  const loadFolders = useCallback(async (sessionId, activeFilter = filterRef.current) => {
-    const data = await sessionAPI.listFolders(sessionId, activeFilter);
+  const loadFolders = useCallback(async (
+    sessionId,
+    activeFilter = filterRef.current,
+    options = {}
+  ) => {
+    const data = await sessionAPI.listFolders(sessionId, activeFilter, options);
     setFolders(data.folders || []);
     setFolderSummary(data.summary || data.filter_summary || null);
     return data;
@@ -231,7 +251,7 @@ export const SessionProvider = ({ children }) => {
       setCurrentFolder(null);
       setPhotos([]);
       setCurrentPhotoIndex(0);
-      await loadFolders(sessionId, restoredFilter);
+      await loadFolders(sessionId, restoredFilter, { sync: true });
       return session;
     } catch (err) {
       setError(err.message);
@@ -311,7 +331,7 @@ export const SessionProvider = ({ children }) => {
     if (currentSession) {
       // Refresh folder progress so any tagging done is reflected.
       try {
-        await loadFolders(currentSession.id, filterRef.current);
+        await loadFolders(currentSession.id, filterRef.current, { sync: true });
       } catch (err) {
         console.error('Failed to refresh folder progress:', err);
       }
@@ -538,6 +558,17 @@ export const SessionProvider = ({ children }) => {
       console.error('Failed to save filter:', err);
     }
   }, [currentSession?.id, filter]);
+
+  useEffect(() => {
+    if (!currentSession || currentFolder) return undefined;
+    const onWindowFocus = () => {
+      loadFolders(currentSession.id, filterRef.current, { sync: true }).catch((err) => {
+        console.error('Failed to refresh folders on focus:', err);
+      });
+    };
+    window.addEventListener('focus', onWindowFocus);
+    return () => window.removeEventListener('focus', onWindowFocus);
+  }, [currentSession, currentFolder, loadFolders]);
 
   useEffect(() => {
     return () => {

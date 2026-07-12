@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -137,6 +138,74 @@ class TestFoldersEndpoint:
         assert by_key['bride']['by_category']['BRIDE'] == 1
         assert by_key['groom']['total'] == 1
         assert by_key['groom']['reviewed'] == 0
+
+
+class TestFoldersSync:
+    def test_sync_refresh_adds_new_folder_without_losing_existing_progress(self, client, tmp_path):
+        root = tmp_path / 'photos-sync'
+        bride = root / 'bride'
+        bride.mkdir(parents=True)
+
+        Image.new('RGB', (100, 100), color='red').save(bride / 'a.jpg')
+
+        session = create_session('Sync Test', str(root), {})
+        scan_resp = client.post(f'/api/sessions/{session.id}/scan')
+        assert scan_resp.status_code == 200, scan_resp.data
+
+        photos_resp = client.get(f'/api/sessions/{session.id}/photos?folder=bride&per_page=10')
+        photo_id = photos_resp.get_json()['data']['photos'][0]['id']
+        _tag(client, photo_id, category='YES')
+
+        candid = root / 'candid wedding photos'
+        candid.mkdir()
+        Image.new('RGB', (100, 100), color='blue').save(candid / 'b.jpg')
+
+        folders_resp = client.get(f'/api/sessions/{session.id}/folders?sync=1')
+        assert folders_resp.status_code == 200, folders_resp.data
+        data = folders_resp.get_json()['data']
+
+        by_key = {f['key']: f for f in data['folders']}
+        assert 'bride' in by_key
+        assert 'candid wedding photos' in by_key
+        assert by_key['bride']['reviewed'] == 1
+        assert by_key['bride']['by_category']['YES'] == 1
+        assert by_key['candid wedding photos']['total'] == 1
+
+    def test_sync_repairs_duplicate_rows_and_keeps_progress(self, client, tmp_path):
+        root = tmp_path / 'photos-dup'
+        bride = root / 'bride'
+        bride.mkdir(parents=True)
+        Image.new('RGB', (100, 100), color='red').save(bride / 'a.jpg')
+
+        session = create_session('Duplicate Repair Test', str(root), {})
+        p1 = create_photo(
+            session.id,
+            str(bride / 'a.jpg'),
+            'a.jpg',
+            folder='bride',
+            timestamp=datetime(2026, 1, 1, 10, 0),
+        )
+        # Simulate a duplicate that can happen with path-format changes.
+        create_photo(
+            session.id,
+            str(bride / 'A.jpg'),
+            'a.jpg',
+            folder='bride',
+            timestamp=datetime(2026, 1, 1, 10, 1),
+        )
+        _tag(client, p1.id, category='YES')
+
+        pre = client.get(f'/api/sessions/{session.id}/folders')
+        pre_folder = pre.get_json()['data']['folders'][0]
+        assert pre_folder['total'] == 2
+        assert pre_folder['reviewed'] == 1
+
+        synced = client.get(f'/api/sessions/{session.id}/folders?sync=1')
+        assert synced.status_code == 200, synced.data
+        folder = synced.get_json()['data']['folders'][0]
+        assert folder['total'] == 1
+        assert folder['reviewed'] == 1
+        assert folder['by_category']['YES'] == 1
 
 
 class TestPhotoFolderFilter:

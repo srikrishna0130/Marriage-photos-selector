@@ -298,3 +298,42 @@ def test_scan_with_folder_tracking(test_db, temp_photo_directory):
     # Root directory photos should have the temp dir name as folder
     root_folder = Path(temp_photo_directory).name
     assert root_folder in folders
+
+
+def test_rescan_without_new_files_is_idempotent(test_db, temp_photo_directory):
+    """Rescanning the same folder should not duplicate photo rows."""
+    get_db(test_db)
+    session = create_session(
+        name="Test Session Idempotent Rescan",
+        photo_dir=temp_photo_directory
+    )
+
+    first = scan_directory(session_id=session.id, directory_path=temp_photo_directory, recursive=True)
+    second = scan_directory(session_id=session.id, directory_path=temp_photo_directory, recursive=True)
+
+    assert first.total_processed == 5
+    assert second.total_processed == 0
+    assert len(get_photos_by_session(session.id)) == 5
+
+
+def test_rescan_picks_up_new_folder_without_touching_existing_progress(test_db, temp_photo_directory):
+    """Adding a new subfolder should be reflected by an additive rescan."""
+    get_db(test_db)
+    session = create_session(
+        name="Test Session New Folder Rescan",
+        photo_dir=temp_photo_directory
+    )
+
+    scan_directory(session_id=session.id, directory_path=temp_photo_directory, recursive=True)
+
+    new_folder = Path(temp_photo_directory) / "candid wedding photos"
+    new_folder.mkdir()
+    img = Image.new('RGB', (120, 80), color='blue')
+    img.save(new_folder / "photo6.jpg")
+
+    rescan = scan_directory(session_id=session.id, directory_path=temp_photo_directory, recursive=True)
+    photos = get_photos_by_session(session.id)
+
+    assert rescan.total_processed == 1
+    assert len(photos) == 6
+    assert "candid wedding photos" in {photo.folder for photo in photos}

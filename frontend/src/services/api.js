@@ -26,6 +26,23 @@ const compactParams = (params = {}) =>
     Object.entries(params).filter(([, value]) => value !== null && value !== undefined)
   );
 
+/**
+ * Serialize a filter dimension value for a query string.
+ *
+ * The home-page filters are multi-select (OR within a dimension), so a
+ * value may be an array like ``['YES', 'MAYBE']``. Arrays are flattened to
+ * a comma-separated string (``"YES,MAYBE"``) that the backend splits back
+ * apart; a single string passes through unchanged; empty/absent values
+ * become ``undefined`` so ``compactParams`` drops them.
+ */
+export const serializeFilterValue = (value) => {
+  if (Array.isArray(value)) {
+    const joined = value.filter(Boolean).join(',');
+    return joined || undefined;
+  }
+  return value || undefined;
+};
+
 export const sessionAPI = {
   listSessions: async (params = {}) => {
     const response = await apiClient.get('/sessions', { params });
@@ -63,11 +80,12 @@ export const sessionAPI = {
     return response.data;
   },
 
-  listFolders: async (sessionId, filter = {}) => {
+  listFolders: async (sessionId, filter = {}, options = {}) => {
     const response = await apiClient.get(`/sessions/${sessionId}/folders`, {
       params: compactParams({
-        decision: filter.decision,
-        side: filter.side,
+        decision: serializeFilterValue(filter.decision),
+        side: serializeFilterValue(filter.side),
+        sync: options.sync ? 1 : undefined,
       }),
     });
     return response.data;

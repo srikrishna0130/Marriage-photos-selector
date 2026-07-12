@@ -20,10 +20,14 @@ const FILTER_LABELS = {
   },
 };
 
-const getActiveFilterLabels = (activeFilter = {}) => [
-  activeFilter.decision ? FILTER_LABELS.decision[activeFilter.decision] : null,
-  activeFilter.side ? FILTER_LABELS.side[activeFilter.side] : null,
-].filter(Boolean);
+const getActiveFilterLabels = (activeFilter = {}) => {
+  const toArray = (value) =>
+    Array.isArray(value) ? value : value == null || value === '' ? [] : [value];
+  return [
+    ...toArray(activeFilter.decision).map((d) => FILTER_LABELS.decision[d]),
+    ...toArray(activeFilter.side).map((s) => FILTER_LABELS.side[s]),
+  ].filter(Boolean);
+};
 
 // Rotation is purely a viewer-side preference (the file on disk is never
 // rewritten), so we persist it in localStorage keyed by session + photo.
@@ -78,7 +82,26 @@ const PhotoViewer = ({
   const containerRef = useRef(null);
   const photoDisplayRef = useRef(null);
   const imgRef = useRef(null);
-  const { currentSession } = useSession();
+  const { currentSession, photos } = useSession();
+
+  // Warm the browser cache for the neighbouring photos so pressing ←/→
+  // shows the next image instantly instead of waiting on a fresh download
+  // (which, on a cold disk cache after an idle period, is what made the
+  // viewer feel like it stalled for ages). We only prefetch the immediate
+  // next + previous full images.
+  useEffect(() => {
+    if (!photos || photos.length === 0) return;
+    const neighbours = [photos[photoIndex + 1], photos[photoIndex - 1]].filter(Boolean);
+    const preloaders = neighbours.map((p) => {
+      const img = new Image();
+      img.src = photoAPI.getFullImageUrl(p.id);
+      return img;
+    });
+    return () => {
+      // Abort in-flight prefetches we no longer need.
+      preloaders.forEach((img) => { img.src = ''; });
+    };
+  }, [photos, photoIndex]);
 
   // When the image is rotated 90° or 270° its layout box stays the same but
   // its visual content needs the swapped dimensions to fit, so a landscape

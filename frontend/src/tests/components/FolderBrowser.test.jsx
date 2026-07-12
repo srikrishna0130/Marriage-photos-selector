@@ -49,15 +49,16 @@ const renderBrowser = (props = {}) => {
 };
 
 describe('FolderBrowser', () => {
-  it('renders chip strip with the decision row', () => {
+  it('renders multi-select rows for decisions and tags', () => {
     renderBrowser();
 
     expect(screen.getByText('Show:')).toBeInTheDocument();
     expect(screen.getByLabelText('Decision filters')).toBeInTheDocument();
-    // Side filter row was removed per UX request.
-    expect(screen.queryByLabelText('Side filters')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Tag filters')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Untagged \(12\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /✓ Yes \(24\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /No tag \(10\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /👰 Bride \(45\)/ })).toBeInTheDocument();
   });
 
   it('renders All photos card with overall tagging progress when no filter', () => {
@@ -95,14 +96,47 @@ describe('FolderBrowser', () => {
     expect(within(ceremony).getByText(/4 of 10 tagged/)).toBeInTheDocument();
   });
 
-  it('clicking a Decision chip calls setFilter', () => {
+  it('clicking a Decision chip selects it (multi-select array)', () => {
     const setFilter = vi.fn();
     renderBrowser({ setFilter });
 
     const decisionRow = screen.getByLabelText('Decision filters');
     fireEvent.click(within(decisionRow).getByRole('button', { name: /✓ Yes \(24\)/ }));
 
-    expect(setFilter).toHaveBeenCalledWith({ decision: 'YES' });
+    expect(setFilter).toHaveBeenCalledWith({ decision: ['YES'] });
+  });
+
+  it('selecting a second Decision chip adds it (OR)', () => {
+    const setFilter = vi.fn();
+    renderBrowser({ filter: { decision: ['YES'], side: [] }, setFilter });
+
+    const decisionRow = screen.getByLabelText('Decision filters');
+    fireEvent.click(within(decisionRow).getByRole('button', { name: /\? Maybe \(24\)/ }));
+
+    expect(setFilter).toHaveBeenCalledWith({ decision: ['YES', 'MAYBE'] });
+  });
+
+  it('clicking an already-selected chip removes just that value', () => {
+    const setFilter = vi.fn();
+    renderBrowser({ filter: { decision: ['YES', 'MAYBE'], side: [] }, setFilter });
+
+    const decisionRow = screen.getByLabelText('Decision filters');
+    fireEvent.click(within(decisionRow).getByRole('button', { name: /✓ Yes \(24\)/ }));
+
+    expect(setFilter).toHaveBeenCalledWith({ decision: ['MAYBE'] });
+  });
+
+  it('marks every selected chip as active', () => {
+    renderBrowser({ filter: { decision: ['YES', 'MAYBE'], side: [] } });
+
+    const decisionRow = screen.getByLabelText('Decision filters');
+    expect(within(decisionRow).getByRole('button', { name: /✓ Yes \(24\)/ }))
+      .toHaveAttribute('aria-pressed', 'true');
+    expect(within(decisionRow).getByRole('button', { name: /\? Maybe \(24\)/ }))
+      .toHaveAttribute('aria-pressed', 'true');
+    // "All" is only active when nothing is selected.
+    expect(within(decisionRow).getByRole('button', { name: /All \(100\)/ }))
+      .toHaveAttribute('aria-pressed', 'false');
   });
 
   it('clicking the active chip clears that dimension', () => {
@@ -112,7 +146,7 @@ describe('FolderBrowser', () => {
     const decisionRow = screen.getByLabelText('Decision filters');
     fireEvent.click(within(decisionRow).getByRole('button', { name: /✓ Yes \(24\)/ }));
 
-    expect(setFilter).toHaveBeenCalledWith({ decision: null });
+    expect(setFilter).toHaveBeenCalledWith({ decision: [] });
   });
 
   it('clicking All clears that dimension', () => {
@@ -122,7 +156,60 @@ describe('FolderBrowser', () => {
     const decisionRow = screen.getByLabelText('Decision filters');
     fireEvent.click(within(decisionRow).getByRole('button', { name: /All \(100\)/ }));
 
-    expect(setFilter).toHaveBeenCalledWith({ decision: null });
+    expect(setFilter).toHaveBeenCalledWith({ decision: [] });
+  });
+
+  it('selecting multiple tag chips adds them without changing the decision filter', () => {
+    const setFilter = vi.fn();
+    renderBrowser({
+      filter: { decision: ['YES'], side: ['BRIDE'] },
+      setFilter,
+    });
+
+    const tagRow = screen.getByLabelText('Tag filters');
+    fireEvent.click(within(tagRow).getByRole('button', { name: /🤵 Groom \(35\)/ }));
+
+    expect(setFilter).toHaveBeenCalledWith({ side: ['BRIDE', 'GROOM'] });
+    expect(within(tagRow).getByRole('button', { name: /👰 Bride \(45\)/ }))
+      .toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('clicking All in the tag row clears only the tag filter', () => {
+    const setFilter = vi.fn();
+    renderBrowser({
+      filter: { decision: ['YES'], side: ['BRIDE', 'COMMON'] },
+      setFilter,
+    });
+
+    const tagRow = screen.getByLabelText('Tag filters');
+    fireEvent.click(within(tagRow).getByRole('button', { name: /All \(100\)/ }));
+
+    expect(setFilter).toHaveBeenCalledWith({ side: [] });
+  });
+
+  it('uses contextual All counts from folders when no summary is provided', () => {
+    renderBrowser({
+      folders: [
+        {
+          key: 'ceremony',
+          name: 'Ceremony',
+          total: 10,
+          reviewed: 4,
+          matching: 2,
+          by_decision: { ALL: 3, UNTAGGED: 0, YES: 2, NO: 0, MAYBE: 1 },
+          by_side: { ALL: 2, UNSIDED: 0, BRIDE: 1, GROOM: 1, COMMON: 0 },
+        },
+      ],
+      folderSummary: null,
+      filter: { decision: ['YES'], side: ['BRIDE'] },
+    });
+
+    const decisionRow = screen.getByLabelText('Decision filters');
+    const tagRow = screen.getByLabelText('Tag filters');
+    expect(within(decisionRow).getByRole('button', { name: /All \(3\)/ }))
+      .toBeInTheDocument();
+    expect(within(tagRow).getByRole('button', { name: /All \(2\)/ }))
+      .toBeInTheDocument();
   });
 
   it('clicking a folder calls onOpenFolder with that folder', () => {

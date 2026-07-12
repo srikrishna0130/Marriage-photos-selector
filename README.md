@@ -49,7 +49,8 @@ will show up on the home page.
 
 1. **Pick or create a session** — point it at a photo directory.
 2. **Folder browser ("home page")** — each source folder is one card with
-   its tagging progress.
+   its tagging progress. The Decision and Tags filter rows are multi-select:
+   choices within a row are combined with OR, and the two rows with AND.
 3. **Tag photos** — keyboard-first:
 
    | Key       | Action                |

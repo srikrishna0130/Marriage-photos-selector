@@ -66,8 +66,8 @@ photo_selections  (id, session_id, photo_id, category, reviewed_at, notes,
 | DELETE | `/api/sessions/:id` | drop session + cascading photos |
 | POST   | `/api/sessions/:id/scan` | re-scan the photo dir |
 | PUT    | `/api/sessions/:id/position` | persist last viewed photo index |
-| GET    | `/api/sessions/:id/folders` | folder list + per-folder progress |
-| GET    | `/api/sessions/:id/photos` | list photos, optional `folder=…` / `category=…` |
+| GET    | `/api/sessions/:id/folders` | folder list + per-folder progress; multi-select `decision=…` / `side=…` |
+| GET    | `/api/sessions/:id/photos` | list photos, optional `folder=…`, multi-select `decision=…` / `side=…` |
 | GET    | `/api/sessions/:id/tags?format=json\|csv` | download tags |
 | POST   | `/api/sessions/:id/tags/import` | upload tags (multipart) or POST JSON `{tags: […]}` |
 | GET    | `/api/photos/:id/thumbnail` | cached JPEG thumb |
@@ -85,6 +85,23 @@ SessionSelector  ──(pick session)──►  FolderBrowser  ──(pick folde
 `FolderBrowser` (the home page) shows each source folder with its tagging
 progress and category breakdown. The Tags dialog lives in the header and
 handles both export (JSON / CSV download) and import (file upload).
+
+### Decision / side filters
+
+The home-page Decision and Tags rows are **multi-select**. Each dimension
+(`decision`, `side`) holds a list of values combined with **OR** — e.g.
+selecting *Bride* and *Groom* shows photos tagged Bride **or** Groom. The
+two dimensions are combined with **AND**. The frontend keeps the filter as
+arrays and serialises them to comma-separated query params
+(`?decision=YES,MAYBE`); the backend (`_selection_filter_clauses`) turns
+each dimension into a parenthesised `IN (…) / IS NULL` group. `UNTAGGED` /
+`UNSIDED` map to `IS NULL`.
+
+Filter-chip counts are contextual facets. The Decision row is counted
+under the active Tags filter, while the Tags row is counted under the
+active Decision filter. A row does not constrain its own counts, so users
+can still see and add alternatives; folder progress remains the unfiltered
+reviewed/total value.
 
 ## Tag file format
 
@@ -116,3 +133,11 @@ reported back; they never abort the import.
   TABLE … ADD COLUMN`) when older databases are encountered.
 - Long-running work (a session scan) is dispatched on a daemon thread
   from the POST `/api/sessions` handler.
+- Thumbnails are cached in `.thumbnails/` keyed by file *identity*
+  (resolved path + size + mtime), not by hashing the file's bytes. This
+  keeps serving a grid/strip cheap — earlier we re-read every original on
+  every thumbnail request, which made the viewer stall (~a minute) after
+  an idle period once the OS file cache went cold. `/full` images and
+  thumbnails are sent with long `max-age` so revisiting a photo after a
+  pause is instant; `PhotoViewer` also prefetches the next/previous full
+  image so forward navigation doesn't wait on a download.

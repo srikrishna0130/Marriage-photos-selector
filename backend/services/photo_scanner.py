@@ -6,12 +6,14 @@ Recursively scans directories for photos, extracts metadata, and stores in datab
 
 import hashlib
 import logging
+import os
 import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 from models.photo import Photo, bulk_create_photos
+from models.database import get_db
 from utils.exif_reader import extract_exif_data, is_supported_image
 
 logger = logging.getLogger(__name__)
@@ -85,16 +87,31 @@ def scan_directory(
     
     logger.info(f"Found {stats.total_found} image files")
     
-    # Process files in batches
+    # Process files in batches. A scan is additive: photos already present
+    # in the session are skipped so rescans can safely pick up only new files.
+    existing = _get_existing_photo_index(session_id)
+    existing_paths = existing['paths']
+    existing_keys = existing['keys']
     batch_size = 100
     photos_to_insert = []
-    
+
     for idx, file_path in enumerate(image_files, 1):
         try:
+            absolute_path = str(file_path.absolute())
+            normalized_path = _normalize_path_for_match(absolute_path)
+            folder_key = (file_path.parent.name or '').strip().lower()
+            filename_key = file_path.name.strip().lower()
+            identity_key = (folder_key, filename_key)
+            if normalized_path in existing_paths or identity_key in existing_keys:
+                stats.total_skipped += 1
+                continue
+
             photo = _process_photo_file(session_id, file_path)
             
             if photo:
                 photos_to_insert.append(photo)
+                existing_paths.add(normalized_path)
+                existing_keys.add(identity_key)
                 stats.total_processed += 1
                 
                 # Insert batch when full
@@ -153,6 +170,33 @@ def _find_image_files(directory: Path, recursive: bool) -> List[Path]:
     image_files = sorted(list(image_files))
     
     return image_files
+
+
+def _normalize_path_for_match(file_path: str) -> str:
+    """Normalize a path for case-insensitive path comparison on Windows."""
+    return os.path.normcase(os.path.normpath(file_path))
+
+
+def _get_existing_photo_index(session_id: str) -> Dict[str, set]:
+    """Return existing session photos indexed by path and (folder, filename)."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT file_path, folder, filename FROM photos WHERE session_id = ?",
+        (session_id,),
+    )
+    rows = cursor.fetchall()
+    paths = {
+        _normalize_path_for_match(row['file_path'])
+        for row in rows
+        if row['file_path']
+    }
+    keys = {
+        ((row['folder'] or '').strip().lower(), (row['filename'] or '').strip().lower())
+        for row in rows
+        if row['filename']
+    }
+    return {'paths': paths, 'keys': keys}
 
 
 def _process_photo_file(session_id: str, file_path: Path) -> Optional[Photo]:

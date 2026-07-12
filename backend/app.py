@@ -56,42 +56,115 @@ FILTER_SIDES = VALID_SIDES | {'UNSIDED'}
 LEGACY_CATEGORIES = VALID_DECISIONS | VALID_SIDES
 
 
-def _optional_query_filter(name):
-    value = request.args.get(name)
-    if value in (None, '', 'all'):
-        return None
-    return value
+def _parse_multi_filter(name, allowed):
+    """Parse a (possibly comma-separated) multi-value filter query param.
+
+    The home-page filter is multi-select: e.g. ``?decision=YES,MAYBE`` asks
+    for "Yes OR Maybe". Returns ``(values, error)`` where ``values`` is a
+    de-duplicated, order-preserving list of upper-cased tokens (possibly
+    empty) and ``error`` is a ready-to-return error response or ``None``.
+    An empty / missing / ``all`` value means "no filter on this dimension".
+
+    A single value (no comma) keeps working unchanged, so older callers and
+    bookmarked URLs are unaffected.
+    """
+    raw = request.args.get(name)
+    if raw in (None, '', 'all'):
+        return [], None
+
+    values = []
+    for token in raw.split(','):
+        token = token.strip().upper()
+        if not token or token == 'ALL':
+            continue
+        if token not in allowed:
+            return None, error_response(
+                'VALIDATION_ERROR', f'Invalid {name}: {token}', 400
+            )
+        if token not in values:
+            values.append(token)
+    return values, None
 
 
 def _validated_selection_filters():
-    decision = _optional_query_filter('decision')
-    side = _optional_query_filter('side')
+    """Read & validate the ``decision`` and ``side`` filter query params.
 
-    if decision is not None and decision not in FILTER_DECISIONS:
-        return None, None, error_response(
-            'VALIDATION_ERROR', f'Invalid decision: {decision}', 400
-        )
-    if side is not None and side not in FILTER_SIDES:
-        return None, None, error_response(
-            'VALIDATION_ERROR', f'Invalid side: {side}', 400
-        )
-    return decision, side, None
+    Returns ``(decisions, sides, error)`` where ``decisions``/``sides`` are
+    lists (empty == unfiltered). On the first validation failure returns
+    ``(None, None, error_response)``.
+    """
+    decisions, error = _parse_multi_filter('decision', FILTER_DECISIONS)
+    if error:
+        return None, None, error
+    sides, error = _parse_multi_filter('side', FILTER_SIDES)
+    if error:
+        return None, None, error
+    return decisions, sides, None
 
 
-def _selection_filter_clauses(decision, side, alias='ps'):
+def _as_filter_list(value):
+    """Coerce a filter value into a list (back-compat for scalar/None)."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if v]
+    return [value]
+
+
+def _dimension_or_clause(values, column, null_token):
+    """Build a single parenthesised OR group for one filter dimension.
+
+    ``values`` is a validated list (e.g. ``['YES', 'MAYBE']``). The special
+    ``null_token`` (``UNTAGGED`` / ``UNSIDED``) maps to ``<column> IS NULL``.
+    All selected values are OR-ed together. Returns ``(sql, params)`` — the
+    SQL is wrapped in parentheses so it composes safely when AND-ed with the
+    other dimension or embedded in a ``CASE WHEN`` — or ``(None, [])`` when
+    there is nothing to filter.
+    """
+    if not values:
+        return None, []
+
+    ors = []
+    params = []
+    if null_token in values:
+        ors.append(f'{column} IS NULL')
+
+    concrete = [v for v in values if v != null_token]
+    if concrete:
+        placeholders = ','.join('?' for _ in concrete)
+        ors.append(f'{column} IN ({placeholders})')
+        params.extend(concrete)
+
+    if not ors:
+        return None, []
+    return f"({' OR '.join(ors)})", params
+
+
+def _selection_filter_clauses(decisions, sides, alias='ps'):
+    """Translate decision/side filter lists into SQL WHERE clauses.
+
+    Within a dimension the selected values are OR-ed ("Yes OR Maybe"); the
+    decision and side groups are then AND-ed together by the caller (which
+    joins the returned clauses with ``AND``). Each returned clause is a
+    self-contained parenthesised group. Scalars/None are accepted for
+    backward compatibility.
+    """
     clauses = []
     params = []
-    if decision == 'UNTAGGED':
-        clauses.append(f'{alias}.category IS NULL')
-    elif decision:
-        clauses.append(f'{alias}.category = ?')
-        params.append(decision)
 
-    if side == 'UNSIDED':
-        clauses.append(f'{alias}.side IS NULL')
-    elif side:
-        clauses.append(f'{alias}.side = ?')
-        params.append(side)
+    decision_sql, decision_params = _dimension_or_clause(
+        _as_filter_list(decisions), f'{alias}.category', 'UNTAGGED'
+    )
+    if decision_sql:
+        clauses.append(decision_sql)
+        params.extend(decision_params)
+
+    side_sql, side_params = _dimension_or_clause(
+        _as_filter_list(sides), f'{alias}.side', 'UNSIDED'
+    )
+    if side_sql:
+        clauses.append(side_sql)
+        params.extend(side_params)
 
     return clauses, params
 
@@ -110,6 +183,113 @@ def error_response(code, message, status_code=400):
         'success': False,
         'error': {'code': code, 'message': message},
     }), status_code
+
+
+def _count_session_photos(session_id: str) -> int:
+    """Return the authoritative photo count currently indexed for a session."""
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM photos WHERE session_id = ?", (session_id,))
+    return cursor.fetchone()[0]
+
+
+def _dedupe_session_photos(session_id: str) -> int:
+    """Merge duplicate rows by (folder, filename), preserving existing tags.
+
+    Returns:
+        Number of duplicate photo rows removed.
+    """
+    conn = get_db()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+            LOWER(COALESCE(folder, '')) AS folder_key,
+            LOWER(filename) AS filename_key
+        FROM photos
+        WHERE session_id = ?
+        GROUP BY folder_key, filename_key
+        HAVING COUNT(*) > 1
+        """,
+        (session_id,),
+    )
+    duplicate_keys = cursor.fetchall()
+    removed = 0
+
+    for key in duplicate_keys:
+        cursor.execute(
+            """
+            SELECT
+                p.id,
+                ps.category,
+                ps.side,
+                ps.reviewed_at
+            FROM photos p
+            LEFT JOIN photo_selections ps
+              ON ps.session_id = p.session_id
+             AND ps.photo_id = p.id
+            WHERE p.session_id = ?
+              AND LOWER(COALESCE(p.folder, '')) = ?
+              AND LOWER(p.filename) = ?
+            ORDER BY p.id
+            """,
+            (session_id, key['folder_key'], key['filename_key']),
+        )
+        rows = cursor.fetchall()
+        if len(rows) < 2:
+            continue
+
+        # Prefer keeping a row that already has meaningful progress.
+        keep_row = rows[0]
+        for row in rows:
+            if row['category'] is not None or row['side'] is not None:
+                keep_row = row
+                break
+        keep_id = keep_row['id']
+
+        for row in rows:
+            drop_id = row['id']
+            if drop_id == keep_id:
+                continue
+
+            if row['category'] is not None or row['side'] is not None:
+                cursor.execute(
+                    """
+                    INSERT INTO photo_selections (id, session_id, photo_id, category, side, reviewed_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(session_id, photo_id) DO UPDATE SET
+                        category = COALESCE(photo_selections.category, excluded.category),
+                        side = COALESCE(photo_selections.side, excluded.side),
+                        reviewed_at = COALESCE(photo_selections.reviewed_at, excluded.reviewed_at)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        session_id,
+                        keep_id,
+                        row['category'],
+                        row['side'],
+                        row['reviewed_at'] or datetime.now().isoformat(),
+                    ),
+                )
+
+            cursor.execute(
+                "DELETE FROM photo_selections WHERE session_id = ? AND photo_id = ?",
+                (session_id, drop_id),
+            )
+            cursor.execute("DELETE FROM photos WHERE id = ?", (drop_id,))
+            removed += 1
+
+    if removed > 0:
+        cursor.execute(
+            "SELECT COUNT(*) FROM photo_selections WHERE session_id = ?",
+            (session_id,),
+        )
+        reviewed_count = cursor.fetchone()[0]
+        update_session(session_id, reviewed_count=reviewed_count)
+
+    conn.commit()
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -199,14 +379,16 @@ def create_new_session():
             def run_scan():
                 try:
                     update_session(session.id, status=SessionStatus.ANALYZING)
-                    stats = scan_directory(session.id, session.photo_dir)
+                    scan_directory(session.id, session.photo_dir)
+                    deduped = _dedupe_session_photos(session.id)
+                    total_photos = _count_session_photos(session.id)
                     update_session(
                         session.id,
                         status=SessionStatus.READY,
-                        total_photos=stats.total_processed,
+                        total_photos=total_photos,
                     )
                     logger.info(
-                        f"Scan complete for session {session.id}: {stats.total_processed} photos"
+                        f"Scan complete for session {session.id}: {total_photos} photos (deduped {deduped})"
                     )
                 except Exception as scan_err:
                     logger.error(f"Background scan failed for {session.id}: {scan_err}", exc_info=True)
@@ -272,14 +454,16 @@ def scan_session(session_id):
         update_session(session_id, status=SessionStatus.ANALYZING)
         try:
             stats = scan_directory(session_id, session.photo_dir)
+            _dedupe_session_photos(session_id)
+            total_photos = _count_session_photos(session_id)
             update_session(
                 session_id,
                 status=SessionStatus.READY,
-                total_photos=stats.total_processed,
+                total_photos=total_photos,
             )
             return success_response({
                 'status': 'ready',
-                'total_photos': stats.total_processed,
+                'total_photos': total_photos,
                 'scan_statistics': stats.to_dict(),
             })
         except Exception:
@@ -324,7 +508,7 @@ def get_session_photos(session_id):
 
         category = request.args.get('category')
         folder = request.args.get('folder')
-        decision, side, filter_error = _validated_selection_filters()
+        decisions, sides, filter_error = _validated_selection_filters()
         if filter_error:
             return filter_error
         page = request.args.get('page', default=1, type=int)
@@ -363,7 +547,7 @@ def get_session_photos(session_id):
                 query += " AND ps.category = ?"
                 params.append(category)
 
-        filter_clauses, filter_params = _selection_filter_clauses(decision, side)
+        filter_clauses, filter_params = _selection_filter_clauses(decisions, sides)
         for clause in filter_clauses:
             query += f" AND {clause}"
         params.extend(filter_params)
@@ -408,44 +592,118 @@ def get_session_folders(session_id):
     """List source-image folders for a session with per-folder tagging progress.
 
     Powers the home-page folder browser between session list and photo viewer.
+    Query param ``sync=1`` triggers an additive rescan first so newly added
+    files/folders under the session root appear without recreating the session.
     """
     try:
         session = get_session(session_id)
         if session is None:
             return error_response('NOT_FOUND', f'Session not found: {session_id}', 404)
 
-        decision, side, filter_error = _validated_selection_filters()
+        should_sync = request.args.get('sync') in ('1', 'true', 'TRUE', 'yes', 'YES')
+        if should_sync and session.status != SessionStatus.ANALYZING:
+            update_session(session_id, status=SessionStatus.ANALYZING)
+            try:
+                scan_directory(session_id, session.photo_dir)
+                _dedupe_session_photos(session_id)
+                update_session(
+                    session_id,
+                    status=SessionStatus.READY,
+                    total_photos=_count_session_photos(session_id),
+                )
+            except Exception:
+                update_session(session_id, status=SessionStatus.READY)
+                raise
+
+        decisions, sides, filter_error = _validated_selection_filters()
         if filter_error:
             return filter_error
-        matching_clauses, matching_params = _selection_filter_clauses(decision, side)
+        matching_clauses, matching_params = _selection_filter_clauses(decisions, sides)
         matching_predicate = (
             ' AND '.join(matching_clauses) if matching_clauses else '1 = 1'
+        )
+        # Facet counts apply only the opposite dimension. This lets a
+        # decision filter recalculate the Tags row, and a tag filter
+        # recalculate the Decision row, without hiding alternative choices
+        # within the row the user is currently editing.
+        decision_facet_clauses, decision_facet_params = (
+            _selection_filter_clauses([], sides)
+        )
+        decision_facet_predicate = (
+            ' AND '.join(decision_facet_clauses)
+            if decision_facet_clauses
+            else '1 = 1'
+        )
+        side_facet_clauses, side_facet_params = _selection_filter_clauses(
+            decisions, []
+        )
+        side_facet_predicate = (
+            ' AND '.join(side_facet_clauses)
+            if side_facet_clauses
+            else '1 = 1'
         )
 
         conn = get_db()
         cursor = conn.cursor()
         cursor.execute(
             f"""
+            WITH contextual_photos AS (
+                SELECT
+                    COALESCE(NULLIF(p.folder, ''), '__ROOT__') AS folder_key,
+                    p.timestamp,
+                    ps.category,
+                    ps.side,
+                    CASE WHEN {matching_predicate} THEN 1 ELSE 0 END AS is_matching,
+                    CASE WHEN {decision_facet_predicate} THEN 1 ELSE 0 END
+                        AS in_decision_facet,
+                    CASE WHEN {side_facet_predicate} THEN 1 ELSE 0 END
+                        AS in_side_facet
+                FROM photos p
+                LEFT JOIN photo_selections ps ON ps.photo_id = p.id
+                WHERE p.session_id = ?
+            )
             SELECT
-                COALESCE(NULLIF(p.folder, ''), '__ROOT__') AS folder_key,
+                folder_key,
                 COUNT(*) AS total,
-                SUM(CASE WHEN ps.category IS NOT NULL OR ps.side IS NOT NULL THEN 1 ELSE 0 END) AS reviewed,
-                SUM(CASE WHEN ps.category = 'YES'    THEN 1 ELSE 0 END) AS yes_count,
-                SUM(CASE WHEN ps.category = 'NO'     THEN 1 ELSE 0 END) AS no_count,
-                SUM(CASE WHEN ps.category = 'MAYBE'  THEN 1 ELSE 0 END) AS maybe_count,
-                SUM(CASE WHEN ps.side     = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
-                SUM(CASE WHEN ps.side     = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
-                SUM(CASE WHEN ps.side     = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
-                SUM(CASE WHEN {matching_predicate} THEN 1 ELSE 0 END) AS matching,
-                MIN(p.timestamp) AS first_taken,
-                MAX(p.timestamp) AS last_taken
-            FROM photos p
-            LEFT JOIN photo_selections ps ON ps.photo_id = p.id
-            WHERE p.session_id = ?
+                SUM(CASE WHEN category IS NOT NULL OR side IS NOT NULL
+                    THEN 1 ELSE 0 END) AS reviewed,
+                SUM(CASE WHEN category = 'YES'    THEN 1 ELSE 0 END) AS yes_count,
+                SUM(CASE WHEN category = 'NO'     THEN 1 ELSE 0 END) AS no_count,
+                SUM(CASE WHEN category = 'MAYBE'  THEN 1 ELSE 0 END) AS maybe_count,
+                SUM(CASE WHEN side     = 'BRIDE'  THEN 1 ELSE 0 END) AS bride_count,
+                SUM(CASE WHEN side     = 'GROOM'  THEN 1 ELSE 0 END) AS groom_count,
+                SUM(CASE WHEN side     = 'COMMON' THEN 1 ELSE 0 END) AS common_count,
+                SUM(is_matching) AS matching,
+                SUM(in_decision_facet) AS decision_all_count,
+                SUM(CASE WHEN in_decision_facet = 1 AND category IS NULL
+                    THEN 1 ELSE 0 END) AS decision_untagged_count,
+                SUM(CASE WHEN in_decision_facet = 1 AND category = 'YES'
+                    THEN 1 ELSE 0 END) AS decision_yes_count,
+                SUM(CASE WHEN in_decision_facet = 1 AND category = 'NO'
+                    THEN 1 ELSE 0 END) AS decision_no_count,
+                SUM(CASE WHEN in_decision_facet = 1 AND category = 'MAYBE'
+                    THEN 1 ELSE 0 END) AS decision_maybe_count,
+                SUM(in_side_facet) AS side_all_count,
+                SUM(CASE WHEN in_side_facet = 1 AND side IS NULL
+                    THEN 1 ELSE 0 END) AS side_unsided_count,
+                SUM(CASE WHEN in_side_facet = 1 AND side = 'BRIDE'
+                    THEN 1 ELSE 0 END) AS side_bride_count,
+                SUM(CASE WHEN in_side_facet = 1 AND side = 'GROOM'
+                    THEN 1 ELSE 0 END) AS side_groom_count,
+                SUM(CASE WHEN in_side_facet = 1 AND side = 'COMMON'
+                    THEN 1 ELSE 0 END) AS side_common_count,
+                MIN(timestamp) AS first_taken,
+                MAX(timestamp) AS last_taken
+            FROM contextual_photos
             GROUP BY folder_key
             ORDER BY folder_key
             """,
-            (*matching_params, session_id),
+            (
+                *matching_params,
+                *decision_facet_params,
+                *side_facet_params,
+                session_id,
+            ),
         )
 
         folders = []
@@ -467,16 +725,43 @@ def get_session_folders(session_id):
                     'GROOM':  row['groom_count']  or 0,
                     'COMMON': row['common_count'] or 0,
                 },
+                'by_decision': {
+                    'ALL':      row['decision_all_count']      or 0,
+                    'UNTAGGED': row['decision_untagged_count'] or 0,
+                    'YES':      row['decision_yes_count']      or 0,
+                    'NO':       row['decision_no_count']       or 0,
+                    'MAYBE':    row['decision_maybe_count']    or 0,
+                },
+                'by_side': {
+                    'ALL':     row['side_all_count']     or 0,
+                    'UNSIDED': row['side_unsided_count'] or 0,
+                    'BRIDE':   row['side_bride_count']   or 0,
+                    'GROOM':   row['side_groom_count']   or 0,
+                    'COMMON':  row['side_common_count']  or 0,
+                },
             })
 
         total_photos = sum(f['total'] for f in folders)
         total_reviewed = sum(f['reviewed'] for f in folders)
         total_matching = sum(f['matching'] for f in folders)
+        summary = {
+            'total': total_photos,
+            'matching': total_matching,
+            'by_decision': {
+                key: sum(f['by_decision'][key] for f in folders)
+                for key in ('ALL', 'UNTAGGED', 'YES', 'NO', 'MAYBE')
+            },
+            'by_side': {
+                key: sum(f['by_side'][key] for f in folders)
+                for key in ('ALL', 'UNSIDED', 'BRIDE', 'GROOM', 'COMMON')
+            },
+        }
         return success_response({
             'folders': folders,
             'total_photos': total_photos,
             'total_reviewed': total_reviewed,
             'total_matching': total_matching,
+            'summary': summary,
         })
     except Exception as e:
         logger.error(f"Error listing folders: {e}", exc_info=True)
@@ -519,7 +804,11 @@ def get_photo_full(photo_id):
             photo.file_path,
             mimetype='image/jpeg',
             as_attachment=False,
-            max_age=3600,
+            # Cache aggressively in the browser: the file behind a photo id is
+            # effectively immutable, and a long max-age means that when the
+            # user comes back to a previously-viewed photo after an idle
+            # period it loads instantly instead of being re-downloaded.
+            max_age=604800,  # 7 days
         )
     except Exception as e:
         logger.error(f"Error serving full photo: {e}", exc_info=True)

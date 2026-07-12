@@ -30,7 +30,8 @@ To stop: close the two terminal windows.
    the directory in the background; folders appear shortly.
 2. **Home page** — folder browser. Each card shows the folder name,
    how many photos are tagged, and a category breakdown. Click one to
-   start reviewing.
+   start reviewing. Decision and Tags filters are multi-select, so you can
+   show several decisions or several tags at once.
 3. **Photo viewer** — tag with the keyboard:
 
    | Key       | Action                |
